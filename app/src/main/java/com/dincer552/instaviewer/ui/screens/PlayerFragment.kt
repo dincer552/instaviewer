@@ -317,50 +317,72 @@ class PlayerFragment : Fragment() {
         val web = createWebView()
         optionsButton?.text = "İndirme seçenekleri"
         val videoId = LinkValidator.youtubeVideoId(url)
+        val appOrigin = "https://${requireContext().packageName}"
         DiagnosticsLog.add(requireContext(), "YOUTUBE_EMBED_CHECK",
-            "videoIdFound=${videoId != null}; source=${DiagnosticsLog.safeUrl(url)}; network=${DiagnosticsLog.networkSnapshot(requireContext())}")
+            "videoIdFound=${videoId != null}; source=${DiagnosticsLog.safeUrl(url)}; appOrigin=$appOrigin; ${DiagnosticsLog.networkSnapshot(requireContext())}")
+
         if (videoId == null) {
-            showStatus("YouTube video kimliği çözülemedi.")
-            showYouTubeFallback(0)
+            showStatus("YouTube bağlantısından video kimliği alınamadı.")
+            showYouTubeFallback(2)
             return
         }
 
-        showStatus("YouTube oynatıcısı yükleniyor…")
+        showStatus("YouTube Shorts oynatıcısı yükleniyor…")
         youtubeFallbackButton?.let { (it.parent as? ViewGroup)?.removeView(it) }
         youtubeFallbackButton = null
+
+        // YouTube expects the app identity in the HTTP Referer when an iframe is hosted in Android WebView.
+        // Android's loadDataWithBaseURL sets that Referer; use the app's package name as the host.
         web.addJavascriptInterface(object {
             @JavascriptInterface
             fun onPlayerError(code: Int) {
                 activity?.runOnUiThread {
                     DiagnosticsLog.add(requireContext(), "YOUTUBE_PLAYER_ERROR",
-                        "IFrame API error=$code; videoId=$videoId; source=${DiagnosticsLog.safeUrl(url)}")
+                        "IFrame API error=$code; videoId=$videoId; source=${DiagnosticsLog.safeUrl(url)}; appOrigin=$appOrigin")
                     showYouTubeFallback(code)
                 }
             }
+
             @JavascriptInterface
             fun onPlayerReady() {
                 activity?.runOnUiThread {
-                    DiagnosticsLog.add(requireContext(), "YOUTUBE_PLAYER_READY", "IFrame API hazır; videoId=$videoId")
+                    DiagnosticsLog.add(requireContext(), "YOUTUBE_PLAYER_READY",
+                        "IFrame API hazır; videoId=$videoId; referrerOrigin=$appOrigin")
                     statusText?.visibility = View.GONE
                 }
             }
+
+            @JavascriptInterface
+            fun onPlayerState(state: Int) {
+                DiagnosticsLog.add(requireContext(), "YOUTUBE_PLAYER_STATE",
+                    "videoId=$videoId; state=$state")
+            }
         }, "AndroidBridge")
 
+        val encodedOrigin = Uri.encode(appOrigin)
         val embed = """
-            <div id="player" class="video-frame"></div>
+            <iframe id="player" class="video-frame"
+              src="https://www.youtube.com/embed/$videoId?playsinline=1&rel=0&enablejsapi=1&origin=$encodedOrigin"
+              title="YouTube Shorts" frameborder="0"
+              referrerpolicy="strict-origin-when-cross-origin"
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+              allowfullscreen></iframe>
             <script>
               var player;
               var playerReady = false;
               function onYouTubeIframeAPIReady() {
                 player = new YT.Player('player', {
-                  width: '100%', height: '100%', videoId: '$videoId',
-                  playerVars: {
-                    playsinline: 1, rel: 0, enablejsapi: 1,
-                    origin: 'https://www.youtube.com'
-                  },
                   events: {
-                    onReady: function() { playerReady = true; AndroidBridge.onPlayerReady(); },
-                    onError: function(event) { AndroidBridge.onPlayerError(event.data); }
+                    onReady: function() {
+                      playerReady = true;
+                      AndroidBridge.onPlayerReady();
+                    },
+                    onError: function(event) {
+                      AndroidBridge.onPlayerError(event.data);
+                    },
+                    onStateChange: function(event) {
+                      AndroidBridge.onPlayerState(event.data);
+                    }
                   }
                 });
               }
@@ -369,13 +391,42 @@ class PlayerFragment : Fragment() {
             <script>
               setTimeout(function() {
                 if (!playerReady) AndroidBridge.onPlayerError(-1);
-              }, 12000);
+              }, 15000);
             </script>
         """.trimIndent()
-        web.loadDataWithBaseURL("https://www.youtube.com/", htmlDocument(embed, "YouTube video"),
+
+        web.loadDataWithBaseURL("$appOrigin/", htmlDocument(embed, "YouTube Shorts"),
             "text/html", "UTF-8", null)
         DiagnosticsLog.add(requireContext(), "YOUTUBE_EMBED_REQUEST",
-            "IFrame API; baseOrigin=https://www.youtube.com; origin parameter set; videoId=$videoId")
+            "IFrame API; videoId=$videoId; baseUrl=$appOrigin/; iframeOrigin=$appOrigin; referrerPolicy=strict-origin-when-cross-origin")
+    }
+
+    private fun openYouTubeExternally(url: String) {
+        val context = context ?: return
+        val uri = Uri.parse(url)
+        try {
+            val appIntent = Intent(Intent.ACTION_VIEW, uri)
+                .setPackage("com.google.android.youtube")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val resolvedApp = appIntent.resolveActivity(context.packageManager)
+            if (resolvedApp != null) {
+                DiagnosticsLog.add(context, "YOUTUBE_OPEN_APP", "YouTube uygulaması açılıyor; ${DiagnosticsLog.safeUrl(url)}")
+                startActivity(appIntent)
+                return
+            }
+
+            val browserIntent = Intent(Intent.ACTION_VIEW, uri)
+                .addCategory(Intent.CATEGORY_BROWSABLE)
+            if (browserIntent.resolveActivity(context.packageManager) == null) {
+                throw android.content.ActivityNotFoundException("YouTube veya tarayıcı bulunamadı")
+            }
+            DiagnosticsLog.add(context, "YOUTUBE_OPEN_BROWSER", "YouTube uygulaması yok; varsayılan tarayıcı açılıyor")
+            startActivity(browserIntent)
+        } catch (error: Exception) {
+            DiagnosticsLog.add(context, "YOUTUBE_EXTERNAL_OPEN_ERROR",
+                "YouTube uygulaması/tarayıcı açılamadı", error)
+            Toast.makeText(context, "YouTube bağlantısı açılamadı. YouTube uygulamasını yükle veya güncelle.", Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun showYouTubeFallback(errorCode: Int) {
@@ -389,7 +440,7 @@ class PlayerFragment : Fragment() {
             setOnClickListener {
                 DiagnosticsLog.add(requireContext(), "YOUTUBE_EXTERNAL_FALLBACK",
                     "Kullanıcı YouTube uygulamasına/tarayıcıya yönlendirildi; error=$errorCode")
-                currentUrl?.let { openInAppOrBrowser(it, "com.google.android.youtube") }
+                currentUrl?.let { openYouTubeExternally(it) }
             }
         }
         youtubeFallbackButton = button
@@ -553,12 +604,13 @@ class PlayerFragment : Fragment() {
         return """
             <!doctype html><html><head>
             <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+            <meta name="referrer" content="strict-origin-when-cross-origin">
             <meta charset="utf-8"><title>$safeTitle</title>
             <style>
               html,body{margin:0;padding:0;min-height:100%;background:#101116;color:#fff}
               body{display:flex;justify-content:center;align-items:flex-start;font-family:Arial,sans-serif}
-              .video-frame{position:relative;width:100%;padding-bottom:56.25%;background:#000}
-              .video-frame iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+              .video-frame{display:block;width:100%;height:56.25vw;max-height:80vh;min-height:220px;background:#000}
+              iframe.video-frame{width:100%;height:56.25vw;max-height:80vh;min-height:220px;border:0}
               .instagram-media{max-width:658px!important;min-width:0!important;width:calc(100% - 2px)!important;margin:1px auto!important}
               .twitter-tweet{margin:8px auto!important}
             </style></head><body><main style="width:100%;max-width:760px;">$body</main></body></html>
