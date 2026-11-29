@@ -17,6 +17,7 @@ import android.widget.TextView
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.fragment.app.Fragment
 import com.dincer552.instaviewer.util.DiagnosticsLog
+import com.dincer552.instaviewer.util.VmLogSender
 
 class SettingsFragment : Fragment() {
     private val prefs by lazy { requireContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
@@ -193,6 +194,19 @@ class SettingsFragment : Fragment() {
                     Toast.makeText(context, "Sistem logları temizlendi.", Toast.LENGTH_SHORT).show()
                 }
                 .setNegativeButton("Kapat", null).show()
+        }
+        row("VM'ye log gönder", "Sistem kayıtlarını doğrudan merkezi VM'ye yükle.") {
+            DiagnosticsLog.add(context, "LOG_SEND_START", "Kullanıcı VM'ye log gönderme işlemini başlattı")
+            Toast.makeText(context, "Loglar VM'ye gönderiliyor…", Toast.LENGTH_SHORT).show()
+            VmLogSender.send(context, "instaviewer", DiagnosticsLog.read(context)) { result ->
+                result.onSuccess { count ->
+                    DiagnosticsLog.add(context, "LOG_SEND_SUCCESS", "VM'ye $count olay gönderildi")
+                    Toast.makeText(context, "Loglar VM'ye gönderildi ($count olay).", Toast.LENGTH_LONG).show()
+                }.onFailure { error ->
+                    DiagnosticsLog.add(context, "LOG_SEND_ERROR", "VM'ye log gönderilemedi", error)
+                    Toast.makeText(context, "Log gönderilemedi: ${error.message}", Toast.LENGTH_LONG).show()
+                }
+            }
         }
         row("Logları dışa aktar", "Log dosyasını e-posta veya dosya paylaşımıyla gönder.") { shareDiagnostics() }
         row("Logları temizle", "Uygulama içindeki eski tanılama kayıtlarını sil.") {
