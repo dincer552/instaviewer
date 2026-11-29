@@ -9,6 +9,8 @@ import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.Environment
 import android.provider.DocumentsContract
 import android.view.LayoutInflater
@@ -34,6 +36,14 @@ class DownloadsFragment : Fragment() {
     private var empty: TextView? = null
     private var sortSpinner: Spinner? = null
     private var sortMode = 0
+    private val refreshHandler = Handler(Looper.getMainLooper())
+    private val refreshRunnable = object : Runnable {
+        override fun run() {
+            if (!isAdded || !isResumed) return
+            refreshDownloads()
+            refreshHandler.postDelayed(this, 700L)
+        }
+    }
     private val density get() = resources.displayMetrics.density
     private fun Int.dp(): Int = (this * density).toInt()
 
@@ -58,7 +68,13 @@ class DownloadsFragment : Fragment() {
 
     override fun onResume() {
         super.onResume()
-        refreshDownloads()
+        refreshHandler.removeCallbacks(refreshRunnable)
+        refreshHandler.post(refreshRunnable)
+    }
+
+    override fun onPause() {
+        refreshHandler.removeCallbacks(refreshRunnable)
+        super.onPause()
     }
 
     private data class DownloadRow(
@@ -170,8 +186,10 @@ class DownloadsFragment : Fragment() {
             row.status == DownloadManager.STATUS_PAUSED) {
             card.addView(ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
                 max = 100
+                isIndeterminate = row.total <= 0
                 progress = if (row.total > 0) ((row.downloaded * 100) / row.total).toInt().coerceIn(0, 100) else 0
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 5.dp()))
+                progressTintList = android.content.res.ColorStateList.valueOf(Color.rgb(70, 205, 125))
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 6.dp()))
             val progressLabel = if (row.total > 0) {
                 formatBytes(row.downloaded) + " / " + formatBytes(row.total) + "  ·  " +
                     ((row.downloaded * 100) / row.total).toInt().coerceIn(0, 100) + "%"
