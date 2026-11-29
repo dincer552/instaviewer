@@ -50,6 +50,8 @@ class PlayerFragment : Fragment() {
     private var statusText: TextView? = null
     private var optionsButton: Button? = null
     private var rootContainer: ViewGroup? = null
+    private var favoriteButton: Button? = null
+    private var isFavorite = false
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
         val root = inflater.inflate(R.layout.fragment_player, container, false)
@@ -64,6 +66,23 @@ class PlayerFragment : Fragment() {
         currentPlatform = LinkValidator.detectPlatform(url)
         DiagnosticsLog.add(requireContext(), "PLAYER_START", "Platform=$currentPlatform; ${DiagnosticsLog.safeUrl(url)}")
         optionsButton?.setOnClickListener { showDownloadOptions() }
+        favoriteButton = Button(requireContext()).apply {
+            text = "♡"
+            textSize = 23f
+            contentDescription = "Favorilere ekle"
+            setTextColor(android.graphics.Color.WHITE)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(0x99000000.toInt())
+                cornerRadius = 24f
+            }
+            setOnClickListener { toggleFavorite() }
+        }
+        (root as? ViewGroup)?.addView(favoriteButton, android.widget.FrameLayout.LayoutParams(
+            (48 * resources.displayMetrics.density).toInt(),
+            (48 * resources.displayMetrics.density).toInt(),
+            android.view.Gravity.TOP or android.view.Gravity.CENTER_HORIZONTAL
+        ).apply { topMargin = (10 * resources.displayMetrics.density).toInt() })
+        loadFavoriteState()
         when (currentPlatform) {
             "Direct Media" -> startDirectMedia(url)
             "Instagram" -> showInstagram(url)
@@ -72,6 +91,50 @@ class PlayerFragment : Fragment() {
             else -> showPlatformPage(url)
         }
         return root
+    }
+
+    private fun loadFavoriteState() {
+        val url = currentUrl ?: return
+        viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
+            val item = com.dincer552.instaviewer.data.DatabaseProvider.getDatabase(requireContext())
+                .mediaContentDao().findByUrl(url)
+            isFavorite = item?.isFavorite == true
+            withContext(Dispatchers.Main) { updateFavoriteButton() }
+        }
+    }
+
+    private fun toggleFavorite() {
+        val context = context ?: return
+        val url = currentUrl ?: return
+        val database = com.dincer552.instaviewer.data.DatabaseProvider.getDatabase(context)
+        viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
+            val dao = database.mediaContentDao()
+            val existing = dao.findByUrl(url)
+            val next = !(existing?.isFavorite ?: false)
+            if (existing == null) {
+                dao.insert(com.dincer552.instaviewer.data.MediaContent(
+                    url = url,
+                    platform = currentPlatform,
+                    title = currentPlatform + " içeriği",
+                    mediaType = if (LinkValidator.isDirectMediaUrl(url)) "video" else "link",
+                    isFavorite = true
+                ))
+            } else {
+                dao.setFavorite(existing.id, next)
+            }
+            isFavorite = next
+            withContext(Dispatchers.Main) {
+                updateFavoriteButton()
+                Toast.makeText(context, if (next) "Favorilere eklendi." else "Favorilerden çıkarıldı.", Toast.LENGTH_SHORT).show()
+            }
+            DiagnosticsLog.add(context, "FAVORITE_TOGGLED", "platform=$currentPlatform; favorite=$next")
+        }
+    }
+
+    private fun updateFavoriteButton() {
+        favoriteButton?.text = if (isFavorite) "♥" else "♡"
+        favoriteButton?.contentDescription = if (isFavorite) "Favorilerden çıkar" else "Favorilere ekle"
+        favoriteButton?.setTextColor(if (isFavorite) 0xFFFF5B75.toInt() else android.graphics.Color.WHITE)
     }
 
     private fun startDirectMedia(url: String) {
@@ -516,6 +579,7 @@ class PlayerFragment : Fragment() {
         pipButton = null
         statusText = null
         optionsButton = null
+        favoriteButton = null
         super.onDestroyView()
     }
 }
