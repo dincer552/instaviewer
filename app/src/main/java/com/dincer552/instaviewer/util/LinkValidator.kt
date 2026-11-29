@@ -6,7 +6,7 @@ import java.nio.charset.StandardCharsets
 import java.util.Locale
 
 object LinkValidator {
-    private val ALLOWED_HOSTS = setOf("instagram.com", "youtube.com", "youtu.be", "x.com", "twitter.com", "t.co", "tiktok.com", "vm.tiktok.com", "reddit.com", "facebook.com", "threads.net", "vimeo.com", "bsky.app")
+    private val ALLOWED_HOSTS = setOf("instagram.com", "youtube.com", "youtu.be", "x.com", "twitter.com", "t.co", "tiktok.com", "vm.tiktok.com", "reddit.com", "facebook.com", "threads.net", "vimeo.com", "dailymotion.com", "dai.ly", "twitch.tv", "clips.twitch.tv", "pinterest.com", "pin.it", "bsky.app")
     private val VIDEO_EXTENSIONS = listOf(".mp4", ".webm", ".m4v", ".mov")
     private val TRACKING_QUERY_KEYS = setOf("dmpr", "igsh", "igshid", "ig_rid", "igsi", "si", "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "fbclid", "gclid", "ref_src", "s")
     private val INSTAGRAM_FUNCTIONAL_QUERY_KEYS = setOf("img_index", "story_media_id")
@@ -66,7 +66,7 @@ object LinkValidator {
             host == "reddit.com" || host.endsWith(".reddit.com") -> "Reddit"
             host == "facebook.com" || host.endsWith(".facebook.com") -> "Facebook"
             host == "threads.net" || host.endsWith(".threads.net") -> "Threads"
-            host == "vimeo.com" || host.endsWith(".vimeo.com") -> "Vimeo"
+            host == "vimeo.com" || host.endsWith(".vimeo.com") -> "Vimeo"\n            host == "dailymotion.com" || host.endsWith(".dailymotion.com") || host == "dai.ly" -> "Dailymotion"\n            host == "twitch.tv" || host.endsWith(".twitch.tv") -> "Twitch"\n            host == "pinterest.com" || host.endsWith(".pinterest.com") || host == "pin.it" -> "Pinterest"
             host == "bsky.app" || host.endsWith(".bsky.app") -> "Bluesky"
             host == "twitter.com" || host.endsWith(".twitter.com") || host == "x.com" || host.endsWith(".x.com") || host == "t.co" -> "X / Twitter"
             isDirectMediaUrl(url) -> "Direct Media"
