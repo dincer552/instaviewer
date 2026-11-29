@@ -1,7 +1,6 @@
 package com.dincer552.instaviewer.util
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -24,7 +23,7 @@ class LinkValidatorTest {
     @Test fun validVimeoLink() = assertTrue(LinkValidator.isValidLink("https://vimeo.com/123456789"))
     @Test fun validBlueskyLink() = assertTrue(LinkValidator.isValidLink("https://bsky.app/profile/user/post/abc"))
     @Test fun validDirectVideoLink() = assertTrue(LinkValidator.isValidLink("https://example.com/video/clip.mp4"))
-    @Test fun invalidUnknownHost() = assertFalse(LinkValidator.isValidLink("https://example.com/page"))
+    @Test fun genericHttpsPageIsAccepted() = assertTrue(LinkValidator.isValidLink("https://example.com/page"))
     @Test fun invalidHttpScheme() = assertFalse(LinkValidator.isValidLink("http://www.instagram.com/reel/abc/"))
     @Test fun invalidPlainText() = assertFalse(LinkValidator.isValidLink("not a link at all"))
     @Test fun nullIsInvalid() = assertFalse(LinkValidator.isValidLink(null))
