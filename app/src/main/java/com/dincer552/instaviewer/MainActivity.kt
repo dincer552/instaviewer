@@ -48,7 +48,9 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
-        DiagnosticsLog.add(this, "APP_START", "LinkViewer başlatıldı; Android ${android.os.Build.VERSION.RELEASE}, SDK ${android.os.Build.VERSION.SDK_INT}")
+        DiagnosticsLog.installCrashHandler(this)
+        DiagnosticsLog.add(this, "APP_START",
+            "LinkViewer başlatıldı; appVersion=${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}); Android ${android.os.Build.VERSION.RELEASE}; SDK ${android.os.Build.VERSION.SDK_INT}; ${DiagnosticsLog.networkSnapshot(this)}; ${DiagnosticsLog.permissionSnapshot(this)}")
 
         val navHost = supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as NavHostFragment
         navController = navHost.navController
