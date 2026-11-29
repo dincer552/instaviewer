@@ -69,9 +69,16 @@ class PlayerFragment : Fragment() {
         optionsButton = root.findViewById(R.id.options_button)
         currentUrl = LinkValidator.normalizeUrl(arguments?.getString("url").orEmpty())
         val url = currentUrl
-        if (url == null) { showStatus("Geçerli bir bağlantı bulunamadı."); return root }
+        if (url == null) {
+            DiagnosticsLog.add(requireContext(), "PLAYER_URL_REJECTED",
+                "Gelen URL geçersiz. ${LinkValidator.explainRejection(arguments?.getString("url").orEmpty())}")
+            showStatus("Geçerli bir bağlantı bulunamadı.")
+            return root
+        }
         currentPlatform = LinkValidator.detectPlatform(url)
-        DiagnosticsLog.add(requireContext(), "PLAYER_START", "Platform=$currentPlatform; ${DiagnosticsLog.safeUrl(url)}")
+        val settings = requireContext().getSharedPreferences("instaviewer_settings", Context.MODE_PRIVATE)
+        DiagnosticsLog.add(requireContext(), "PLAYER_START",
+            "Platform=$currentPlatform; ${DiagnosticsLog.safeUrl(url)}; autoPlay=${settings.getBoolean("auto_play", true)}; controls=${settings.getBoolean("show_controls", true)}; quality=${settings.getString("download_quality", "Otomatik")}; wifiOnly=${settings.getBoolean("wifi_only", false)}; roaming=${settings.getBoolean("allow_roaming", false)}; notifications=${settings.getBoolean("download_notifications", true)}")
         optionsButton?.setOnClickListener { showDownloadOptions() }
         favoriteButton = Button(requireContext()).apply {
             text = "♡"
@@ -161,6 +168,8 @@ class PlayerFragment : Fragment() {
         playerView?.visibility = View.VISIBLE
         val playbackPrefs = requireContext().getSharedPreferences("instaviewer_settings", Context.MODE_PRIVATE)
         playerView?.useController = playbackPrefs.getBoolean("show_controls", true)
+        DiagnosticsLog.add(appContext, "PLAYER_SETTINGS_APPLIED",
+            "source=$source; showControls=${playbackPrefs.getBoolean("show_controls", true)}; autoPlay=${playbackPrefs.getBoolean("auto_play", true)}")
         playerView?.controllerAutoShow = true
         playerView?.controllerShowTimeoutMs = 5000
         pipButton?.visibility = View.VISIBLE
@@ -223,7 +232,10 @@ class PlayerFragment : Fragment() {
 
         viewLifecycleOwner.lifecycleScope.launch {
             val playback = withContext(Dispatchers.IO) { resolveInstagramStream(url) }
-            if (!isAdded) return@launch
+            if (!isAdded) {
+                DiagnosticsLog.add(requireContext(), "INSTAGRAM_RESOLVE_CANCELLED_UI", "Ekran bağlantısı kesildi; arka plan indirmesi etkilenmez")
+                return@launch
+            }
             if (playback != null) {
                 DiagnosticsLog.add(requireContext(), "INSTAGRAM_NATIVE_RESOLVE_SUCCESS",
                     "Range destekli akış alındı; durationSeconds=${playback.durationSeconds}")
@@ -301,6 +313,7 @@ class PlayerFragment : Fragment() {
         val web = createWebView()
         optionsButton?.text = "İndirme seçenekleri"
         val videoId = LinkValidator.youtubeVideoId(url)
+        DiagnosticsLog.add(requireContext(), "YOUTUBE_EMBED_CHECK", "videoIdFound=${videoId != null}; ${DiagnosticsLog.safeUrl(url)}")
         if (videoId == null) {
             showStatus("YouTube video kimliği çözülemedi. YouTube sayfası açılıyor.")
             web.loadUrl(url)
@@ -353,6 +366,8 @@ class PlayerFragment : Fragment() {
             settings.loadWithOverviewMode = true
             settings.mediaPlaybackRequiresUserGesture = !requireContext().getSharedPreferences("instaviewer_settings", Context.MODE_PRIVATE).getBoolean("auto_play", true)
             settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            DiagnosticsLog.add(requireContext(), "WEBVIEW_SETTINGS_APPLIED",
+                "javascript=true; domStorage=true; images=true; mixedContent=NEVER_ALLOW; mediaGestureRequired=${settings.mediaPlaybackRequiresUserGesture}")
             webChromeClient = object : WebChromeClient() {
                 override fun onConsoleMessage(message: android.webkit.ConsoleMessage): Boolean {
                     DiagnosticsLog.add(requireContext(), "WEB_CONSOLE", "${message.messageLevel()}: ${message.message()} (${message.sourceId()}:${message.lineNumber()})")
@@ -369,6 +384,11 @@ class PlayerFragment : Fragment() {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     DiagnosticsLog.add(requireContext(), "WEB_PAGE_FINISHED", url?.let(DiagnosticsLog::safeUrl) ?: "url=null")
                     statusText?.visibility = View.GONE
+                }
+                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                    DiagnosticsLog.add(requireContext(), "WEB_NAVIGATION_REQUEST",
+                        "mainFrame=${request?.isForMainFrame}; ${request?.url?.toString()?.let(DiagnosticsLog::safeUrl) ?: "url=null"}")
+                    return false
                 }
                 override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
                     DiagnosticsLog.add(requireContext(), "WEB_RESOURCE_ERROR", "mainFrame=${request?.isForMainFrame}; code=${error?.errorCode}; ${error?.description}")
@@ -492,6 +512,10 @@ class PlayerFragment : Fragment() {
             .find(Uri.parse(permalink).path.orEmpty())?.groupValues?.getOrNull(1) ?: "video"
         val fileName = "Instagram_$shortcode.mp4"
         val wifiOnly = downloadPrefs.getBoolean("wifi_only", false)
+        val allowRoaming = downloadPrefs.getBoolean("allow_roaming", false)
+        val notifications = downloadPrefs.getBoolean("download_notifications", true)
+        DiagnosticsLog.add(context, "INSTAGRAM_DOWNLOAD_SETTINGS",
+            "quality=$quality; wifiOnly=$wifiOnly; allowRoaming=$allowRoaming; notifications=$notifications; file=$fileName")
         val constraints = Constraints.Builder()
             .setRequiredNetworkType(if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED)
             .build()
@@ -501,8 +525,8 @@ class PlayerFragment : Fragment() {
                 InstagramDownloadWorker.KEY_QUALITY to quality,
                 InstagramDownloadWorker.KEY_FILE_NAME to fileName,
                 InstagramDownloadWorker.KEY_WIFI_ONLY to wifiOnly,
-                InstagramDownloadWorker.KEY_ALLOW_ROAMING to downloadPrefs.getBoolean("allow_roaming", false),
-                InstagramDownloadWorker.KEY_NOTIFICATIONS to downloadPrefs.getBoolean("download_notifications", true)
+                InstagramDownloadWorker.KEY_ALLOW_ROAMING to allowRoaming,
+                InstagramDownloadWorker.KEY_NOTIFICATIONS to notifications
             ))
             .setConstraints(constraints)
             .build()
@@ -539,6 +563,8 @@ class PlayerFragment : Fragment() {
                 fileName.endsWith(".mov", true) -> request.setMimeType("video/quicktime")
             }
             val manager = requireContext().getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+            DiagnosticsLog.add(requireContext(), "DIRECT_DOWNLOAD_REQUEST",
+                "url=${DiagnosticsLog.safeUrl(url)}; file=$fileName; wifiOnly=${downloadPrefs.getBoolean("wifi_only", false)}; allowRoaming=${downloadPrefs.getBoolean("allow_roaming", false)}")
             val downloadId = manager.enqueue(request)
             DiagnosticsLog.add(requireContext(), "DOWNLOAD_QUEUED", "DownloadManager id=$downloadId; file=$fileName")
             Toast.makeText(requireContext(), "İndirme başlatıldı. Bildirimlerden takip edebilirsin.", Toast.LENGTH_LONG).show()
@@ -549,21 +575,35 @@ class PlayerFragment : Fragment() {
     }
 
     private fun openInAppOrBrowser(url: String, packageName: String) {
-        try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).setPackage(packageName)) }
-        catch (_: Exception) { openInBrowser(url) }
+        try {
+            DiagnosticsLog.add(requireContext(), "OPEN_EXTERNAL_APP", "package=$packageName; ${DiagnosticsLog.safeUrl(url)}")
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).setPackage(packageName))
+            DiagnosticsLog.add(requireContext(), "OPEN_EXTERNAL_APP_OK", "Intent gönderildi; package=$packageName")
+        } catch (error: Exception) {
+            DiagnosticsLog.add(requireContext(), "OPEN_EXTERNAL_APP_ERROR", "package=$packageName açılamadı; tarayıcıya dönülüyor", error)
+            openInBrowser(url)
+        }
     }
 
     private fun openInBrowser(url: String) {
-        try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).setPackage("com.android.chrome")) }
-        catch (_: Exception) { Toast.makeText(requireContext(), "Bağlantıyı açmak için ilgili uygulamayı veya Chrome'u yükle.", Toast.LENGTH_LONG).show() }
+        try {
+            DiagnosticsLog.add(requireContext(), "OPEN_BROWSER", DiagnosticsLog.safeUrl(url))
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).setPackage("com.android.chrome"))
+            DiagnosticsLog.add(requireContext(), "OPEN_BROWSER_OK", "Chrome intent gönderildi")
+        } catch (error: Exception) {
+            DiagnosticsLog.add(requireContext(), "OPEN_BROWSER_ERROR", "Chrome açılamadı", error)
+            Toast.makeText(requireContext(), "Bağlantıyı açmak için ilgili uygulamayı veya Chrome'u yükle.", Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun showStatus(message: String) {
+        DiagnosticsLog.add(context ?: return, "PLAYER_STATUS", message)
         statusText?.text = message
         statusText?.visibility = View.VISIBLE
     }
 
     override fun onPause() {
+        context?.let { DiagnosticsLog.add(it, "PLAYER_PAUSE", "Medya ekranı arka plana alındı") }
         mediaWebView?.onPause()
         exoPlayer?.pause()
         super.onPause()
@@ -571,11 +611,13 @@ class PlayerFragment : Fragment() {
 
     override fun onResume() {
         super.onResume()
+        context?.let { DiagnosticsLog.add(it, "PLAYER_RESUME", "Medya ekranı yeniden görünür oldu") }
         mediaWebView?.onResume()
         exoPlayer?.play()
     }
 
     override fun onDestroyView() {
+        context?.let { DiagnosticsLog.add(it, "PLAYER_DESTROY_VIEW", "Oynatıcı ve WebView kaynakları serbest bırakılıyor") }
         exoPlayer?.release()
         exoPlayer = null
         playerView?.player = null
