@@ -50,7 +50,14 @@ class DownloadManagerImpl(context: Context) {
     }
 
     fun getDownloadState(workId: UUID): androidx.work.WorkInfo.State? {
-        return workManager.getWorkInfoById(workId).get()?.state
+        return try {
+            val state = workManager.getWorkInfoById(workId).get()?.state
+            DiagnosticsLog.add(appContext, "DOWNLOAD_WORK_STATE_READ", "workId=$workId; state=$state")
+            state
+        } catch (error: Exception) {
+            DiagnosticsLog.add(appContext, "DOWNLOAD_WORK_STATE_ERROR", "workId=$workId; durum okunamadı", error)
+            null
+        }
     }
 
     fun isWorkFinished(state: androidx.work.WorkInfo.State?): Boolean {
