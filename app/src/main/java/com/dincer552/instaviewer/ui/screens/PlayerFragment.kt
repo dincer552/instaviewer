@@ -17,6 +17,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.JavascriptInterface
 import android.widget.Button
 import android.widget.ImageButton
 import android.widget.TextView
@@ -59,6 +60,7 @@ class PlayerFragment : Fragment() {
     private var rootContainer: ViewGroup? = null
     private var favoriteButton: Button? = null
     private var isFavorite = false
+    private var youtubeFallbackButton: Button? = null
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
         val root = inflater.inflate(R.layout.fragment_player, container, false)
@@ -76,6 +78,7 @@ class PlayerFragment : Fragment() {
             return root
         }
         currentPlatform = LinkValidator.detectPlatform(url)
+        recordMediaHistory(url, currentPlatform)
         val settings = requireContext().getSharedPreferences("instaviewer_settings", Context.MODE_PRIVATE)
         DiagnosticsLog.add(requireContext(), "PLAYER_START",
             "Platform=$currentPlatform; ${DiagnosticsLog.safeUrl(url)}; autoPlay=${settings.getBoolean("auto_play", true)}; controls=${settings.getBoolean("show_controls", true)}; quality=${settings.getString("download_quality", "Otomatik")}; wifiOnly=${settings.getBoolean("wifi_only", false)}; roaming=${settings.getBoolean("allow_roaming", false)}; notifications=${settings.getBoolean("download_notifications", true)}")
@@ -314,22 +317,103 @@ class PlayerFragment : Fragment() {
         val web = createWebView()
         optionsButton?.text = "İndirme seçenekleri"
         val videoId = LinkValidator.youtubeVideoId(url)
-        DiagnosticsLog.add(requireContext(), "YOUTUBE_EMBED_CHECK", "videoIdFound=${videoId != null}; ${DiagnosticsLog.safeUrl(url)}")
+        DiagnosticsLog.add(requireContext(), "YOUTUBE_EMBED_CHECK",
+            "videoIdFound=${videoId != null}; source=${DiagnosticsLog.safeUrl(url)}; network=${DiagnosticsLog.networkSnapshot(requireContext())}")
         if (videoId == null) {
-            showStatus("YouTube video kimliği çözülemedi. YouTube sayfası açılıyor.")
-            web.loadUrl(url)
+            showStatus("YouTube video kimliği çözülemedi.")
+            showYouTubeFallback(0)
             return
         }
-        showStatus("YouTube'un resmi oynatıcısı yükleniyor…")
+
+        showStatus("YouTube oynatıcısı yükleniyor…")
+        youtubeFallbackButton?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        youtubeFallbackButton = null
+        web.addJavascriptInterface(object {
+            @JavascriptInterface
+            fun onPlayerError(code: Int) {
+                activity?.runOnUiThread {
+                    DiagnosticsLog.add(requireContext(), "YOUTUBE_PLAYER_ERROR",
+                        "IFrame API error=$code; videoId=$videoId; source=${DiagnosticsLog.safeUrl(url)}")
+                    showYouTubeFallback(code)
+                }
+            }
+            @JavascriptInterface
+            fun onPlayerReady() {
+                activity?.runOnUiThread {
+                    DiagnosticsLog.add(requireContext(), "YOUTUBE_PLAYER_READY", "IFrame API hazır; videoId=$videoId")
+                    statusText?.visibility = View.GONE
+                }
+            }
+        }, "AndroidBridge")
+
         val embed = """
-            <div class="video-frame">
-              <iframe src="https://www.youtube.com/embed/$videoId?playsinline=1&rel=0"
-                title="YouTube video player" frameborder="0"
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
-            </div>
+            <div id="player" class="video-frame"></div>
+            <script>
+              var player;
+              function onYouTubeIframeAPIReady() {
+                player = new YT.Player('player', {
+                  width: '100%', height: '100%', videoId: '$videoId',
+                  playerVars: {
+                    playsinline: 1, rel: 0, enablejsapi: 1,
+                    origin: 'https://www.youtube.com'
+                  },
+                  events: {
+                    onReady: function() { AndroidBridge.onPlayerReady(); },
+                    onError: function(event) { AndroidBridge.onPlayerError(event.data); }
+                  }
+                });
+              }
+            </script>
+            <script src="https://www.youtube.com/iframe_api"></script>
         """.trimIndent()
-        web.loadDataWithBaseURL("https://www.youtube.com/", htmlDocument(embed, "YouTube video"), "text/html", "UTF-8", null)
+        web.loadDataWithBaseURL("https://www.youtube.com/", htmlDocument(embed, "YouTube video"),
+            "text/html", "UTF-8", null)
+        DiagnosticsLog.add(requireContext(), "YOUTUBE_EMBED_REQUEST",
+            "IFrame API; baseOrigin=https://www.youtube.com; origin parameter set; videoId=$videoId")
+    }
+
+    private fun showYouTubeFallback(errorCode: Int) {
+        showStatus(
+            if (errorCode == 0) "Bu YouTube bağlantısı uygulama içinde açılamadı."
+            else "YouTube oynatıcısı videoyu uygulama içinde oynatamadı (hata $errorCode)."
+        )
+        if (youtubeFallbackButton?.parent != null) return
+        val button = Button(requireContext()).apply {
+            text = "YouTube'da izle"
+            setOnClickListener {
+                DiagnosticsLog.add(requireContext(), "YOUTUBE_EXTERNAL_FALLBACK",
+                    "Kullanıcı YouTube uygulamasına/tarayıcıya yönlendirildi; error=$errorCode")
+                currentUrl?.let { openInAppOrBrowser(it, "com.google.android.youtube") }
+            }
+        }
+        youtubeFallbackButton = button
+        val params = android.widget.FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            android.view.Gravity.TOP or android.view.Gravity.CENTER_HORIZONTAL
+        ).apply { topMargin = (112 * resources.displayMetrics.density).toInt() }
+        rootContainer?.addView(button, params)
+    }
+
+    private fun recordMediaHistory(url: String, platform: String) {
+        val context = context ?: return
+        viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
+            runCatching {
+                com.dincer552.instaviewer.data.DatabaseProvider.getDatabase(context)
+                    .mediaContentDao().recordHistory(
+                        com.dincer552.instaviewer.data.MediaContent(
+                            url = url,
+                            platform = platform,
+                            title = "$platform bağlantısı",
+                            mediaType = if (LinkValidator.isDirectMediaUrl(url)) "video" else "link"
+                        )
+                    )
+            }.onSuccess {
+                DiagnosticsLog.add(context, "MEDIA_HISTORY_SAVED",
+                    "platform=$platform; url=${DiagnosticsLog.safeUrl(url)}")
+            }.onFailure {
+                DiagnosticsLog.add(context, "MEDIA_HISTORY_SAVE_ERROR", "Medya geçmişine eklenemedi", it)
+            }
+        }
     }
 
     private fun showX(url: String) {
@@ -653,6 +737,7 @@ class PlayerFragment : Fragment() {
         statusText = null
         optionsButton = null
         favoriteButton = null
+        youtubeFallbackButton = null
         super.onDestroyView()
     }
 }
