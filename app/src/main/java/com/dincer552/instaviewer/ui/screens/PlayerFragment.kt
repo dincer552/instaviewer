@@ -66,6 +66,7 @@ class PlayerFragment : Fragment() {
     private var favoriteButton: Button? = null
     private var isFavorite = false
     private var youtubeFallbackButton: Button? = null
+    private var metadataText: TextView? = null
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
         val root = inflater.inflate(R.layout.fragment_player, container, false)
@@ -73,6 +74,7 @@ class PlayerFragment : Fragment() {
         playerView = root.findViewById(R.id.player_view)
         pipButton = root.findViewById(R.id.pip_button)
         statusText = root.findViewById(R.id.player_status)
+        metadataText = root.findViewById(R.id.media_metadata)
         optionsButton = root.findViewById(R.id.options_button)
         currentUrl = LinkValidator.normalizeUrl(arguments?.getString("url").orEmpty())
         val url = currentUrl
@@ -112,9 +114,40 @@ class PlayerFragment : Fragment() {
             "X / Twitter" -> showX(url)
             else -> showPlatformPage(url)
         }
+        root.post { loadPlatformMetadata(url) }
         return root
     }
 
+
+    private fun loadPlatformMetadata(url: String) {
+        val requestUrl = com.dincer552.instaviewer.media.PlatformMetadataResolver.buildRequestUrl(url)
+        if (requestUrl == null) {
+            DiagnosticsLog.add(requireContext(), "METADATA_RESOLVER_UNAVAILABLE",
+                "platform=$currentPlatform; no configured public oEmbed endpoint")
+            return
+        }
+        DiagnosticsLog.add(requireContext(), "METADATA_REQUEST_START",
+            "platform=$currentPlatform; endpoint=${DiagnosticsLog.safeUrl(requestUrl)}; source=${DiagnosticsLog.safeUrl(url)}")
+        viewLifecycleOwner.lifecycleScope.launch {
+            val metadata = withContext(Dispatchers.IO) {
+                com.dincer552.instaviewer.media.PlatformMetadataResolver.resolve(url)
+            }
+            if (!isAdded) return@launch
+            if (metadata == null) {
+                DiagnosticsLog.add(requireContext(), "METADATA_REQUEST_EMPTY",
+                    "platform=$currentPlatform; public metadata endpoint returned no usable response")
+                return@launch
+            }
+            val title = metadata.title?.take(140)
+            val credit = listOfNotNull(metadata.author, metadata.provider).distinct().joinToString(" · ").take(100)
+            if (!title.isNullOrBlank() || credit.isNotBlank()) {
+                metadataText?.text = listOfNotNull(title, credit.takeIf { it.isNotBlank() }).joinToString("\n")
+                metadataText?.visibility = View.VISIBLE
+            }
+            DiagnosticsLog.add(requireContext(), "METADATA_EXTRACTED",
+                "platform=$currentPlatform; titleFound=${!title.isNullOrBlank()}; authorFound=${!metadata.author.isNullOrBlank()}; thumbnailFound=${!metadata.thumbnailUrl.isNullOrBlank()}; width=${metadata.width}; height=${metadata.height}")
+        }
+    }
     private fun loadFavoriteState() {
         val url = currentUrl ?: return
         viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
@@ -834,6 +867,7 @@ class PlayerFragment : Fragment() {
         optionsButton = null
         favoriteButton = null
         youtubeFallbackButton = null
+        metadataText = null
         super.onDestroyView()
     }
 }
