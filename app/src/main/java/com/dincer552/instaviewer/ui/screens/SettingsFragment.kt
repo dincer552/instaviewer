@@ -46,6 +46,7 @@ class SettingsFragment : Fragment() {
         toggle("Oynatma kontrollerini göster", "show_controls", true, "Video kontrollerini görünür tut.")
         section("GENEL")
         toggle("İndirme bildirimleri", "download_notifications", true, "İndirme tamamlandığında Android bildirimi göster.")
+        diagnosticsSection()
         row("Ayarları sıfırla", "Tüm tercihler varsayılan değerlere döner.") {
             androidx.appcompat.app.AlertDialog.Builder(requireContext())
                 .setTitle("Ayarları sıfırlansın mı?")
@@ -77,6 +78,7 @@ class SettingsFragment : Fragment() {
         toggle("Oynatma kontrollerini göster", "show_controls", true, "Video kontrollerini görünür tut.")
         section("GENEL")
         toggle("İndirme bildirimleri", "download_notifications", true, "İndirme tamamlandığında bildirim göster.")
+        diagnosticsSection()
         row("Ayarları sıfırla", "Tercihleri varsayılana döndür.") {
             prefs.edit().clear().apply(); applyTheme("Sistem"); parent.removeAllViews(); rebuild()
         }
@@ -96,6 +98,7 @@ class SettingsFragment : Fragment() {
                 .setTitle(title).setSingleChoiceItems(options.toTypedArray(), options.indexOf(current).coerceAtLeast(0)) { dialog, which ->
                     val selected = options[which]
                     prefs.edit().putString(key, selected).apply()
+                    DiagnosticsLog.add(requireContext(), "SETTING_CHANGED", "$key=$selected")
                     dialog.dismiss()
                     if (key == "theme") applyTheme(selected)
                     content?.removeAllViews(); rebuild()
@@ -117,7 +120,11 @@ class SettingsFragment : Fragment() {
         card.addView(texts, LinearLayout.LayoutParams(0, -2, 1f))
         card.addView(Switch(context).apply {
             isChecked = prefs.getBoolean(key, default)
-            setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean(key, checked).apply() }
+            setOnCheckedChangeListener { _, checked ->
+                val previous = !checked
+                prefs.edit().putBoolean(key, checked).apply()
+                DiagnosticsLog.add(context, "SETTING_CHANGED", "$key=$checked (previous=$previous)")
+            }
         })
         content?.addView(card)
     }
@@ -133,6 +140,77 @@ class SettingsFragment : Fragment() {
         card.addView(TextView(requireContext()).apply { text = title; textSize = 13f; setTextColor(Color.WHITE); setTypeface(typeface, Typeface.BOLD) })
         card.addView(TextView(requireContext()).apply { text = subtitle; textSize = 10f; setTextColor(Color.LTGRAY); setPadding(0, 3.dp(), 0, 0) })
         content?.addView(card)
+    }
+
+    private fun diagnosticsSection() {
+        section("SİSTEM TANILAMA")
+        val context = requireContext()
+        val enabled = DiagnosticsLog.isEnabled(context)
+        val card = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(13.dp(), 10.dp(), 10.dp(), 10.dp())
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(32, 35, 42)); cornerRadius = 13.dp().toFloat()
+            }
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 8.dp() }
+        }
+        val texts = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        texts.addView(TextView(context).apply {
+            text = "Ayrıntılı sistem loglarını kaydet"
+            textSize = 13f; setTextColor(Color.WHITE); setTypeface(typeface, Typeface.BOLD)
+        })
+        texts.addView(TextView(context).apply {
+            text = "Link açma, ağ, oynatma, indirme, izin ve ayar hatalarını kaydeder."
+            textSize = 10f; setTextColor(Color.LTGRAY); setPadding(0, 3.dp(), 0, 0)
+        })
+        card.addView(texts, LinearLayout.LayoutParams(0, -2, 1f))
+        card.addView(Switch(context).apply {
+            isChecked = enabled
+            setOnCheckedChangeListener { _, checked ->
+                DiagnosticsLog.setEnabled(context, checked)
+                if (checked) DiagnosticsLog.add(context, "DIAGNOSTICS", "Ayrıntılı log kaydı açıldı")
+                Toast.makeText(context, if (checked) "Sistem logları kaydedilecek." else "Sistem log kaydı kapatıldı.", Toast.LENGTH_SHORT).show()
+            }
+        })
+        content?.addView(card)
+        row("Sistem loglarını görüntüle", "Olayları, hata nedenlerini ve teknik ayrıntıları incele.") {
+            val logText = TextView(context).apply {
+                text = DiagnosticsLog.read(context); textSize = 10f
+                setTextIsSelectable(true); setPadding(14.dp(), 12.dp(), 14.dp(), 12.dp())
+            }
+            val scroll = ScrollView(context).apply { addView(logText) }
+            androidx.appcompat.app.AlertDialog.Builder(context)
+                .setTitle("Sistem logları").setView(scroll)
+                .setPositiveButton("Paylaş") { _, _ -> shareDiagnostics() }
+                .setNeutralButton("Temizle") { _, _ ->
+                    DiagnosticsLog.clear(context)
+                    Toast.makeText(context, "Sistem logları temizlendi.", Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton("Kapat", null).show()
+        }
+        row("Logları dışa aktar", "Log dosyasını e-posta veya dosya paylaşımıyla gönder.") { shareDiagnostics() }
+        row("Logları temizle", "Uygulama içindeki eski tanılama kayıtlarını sil.") {
+            androidx.appcompat.app.AlertDialog.Builder(context)
+                .setTitle("Loglar temizlensin mi?")
+                .setMessage("Tanılama geçmişi silinecek. Bu işlem geri alınamaz.")
+                .setNegativeButton("Vazgeç", null)
+                .setPositiveButton("Temizle") { _, _ ->
+                    DiagnosticsLog.clear(context)
+                    Toast.makeText(context, "Sistem logları temizlendi.", Toast.LENGTH_SHORT).show()
+                }.show()
+        }
+    }
+
+    private fun shareDiagnostics() {
+        val context = requireContext()
+        val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(android.content.Intent.EXTRA_SUBJECT, "LinkViewer sistem tanılama logları")
+            putExtra(android.content.Intent.EXTRA_TEXT, DiagnosticsLog.read(context))
+        }
+        DiagnosticsLog.add(context, "LOG_EXPORT", "Kullanıcı tanılama kayıtlarını paylaşmayı seçti")
+        startActivity(android.content.Intent.createChooser(send, "Sistem loglarını paylaş"))
     }
 
     private fun applyTheme(theme: String) {
