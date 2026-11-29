@@ -54,6 +54,7 @@ class SettingsFragment : Fragment() {
                 .setNegativeButton("Vazgeç", null)
                 .setPositiveButton("Sıfırla") { _, _ ->
                     prefs.edit().clear().apply()
+                    DiagnosticsLog.add(requireContext(), "SETTINGS_RESET", "Tüm uygulama tercihleri varsayılan değerlere döndürüldü")
                     applyTheme("Sistem")
                     content?.removeAllViews()
                     rebuild()
@@ -80,7 +81,9 @@ class SettingsFragment : Fragment() {
         toggle("İndirme bildirimleri", "download_notifications", true, "İndirme tamamlandığında bildirim göster.")
         diagnosticsSection()
         row("Ayarları sıfırla", "Tercihleri varsayılana döndür.") {
-            prefs.edit().clear().apply(); applyTheme("Sistem"); parent.removeAllViews(); rebuild()
+            prefs.edit().clear().apply()
+            DiagnosticsLog.add(requireContext(), "SETTINGS_RESET", "Tüm uygulama tercihleri varsayılan değerlere döndürüldü")
+            applyTheme("Sistem"); parent.removeAllViews(); rebuild()
         }
     }
 
@@ -225,7 +228,12 @@ class SettingsFragment : Fragment() {
 
     override fun onResume() {
         super.onResume()
-        if (isAdded) applyTheme(prefs.getString("theme", "Sistem") ?: "Sistem")
+        if (isAdded) {
+            val theme = prefs.getString("theme", "Sistem") ?: "Sistem"
+            applyTheme(theme)
+            DiagnosticsLog.add(requireContext(), "SETTINGS_SNAPSHOT",
+                "theme=$theme; quality=${prefs.getString("download_quality", "Otomatik")}; wifiOnly=${prefs.getBoolean("wifi_only", false)}; allowRoaming=${prefs.getBoolean("allow_roaming", false)}; autoPlay=${prefs.getBoolean("auto_play", true)}; showControls=${prefs.getBoolean("show_controls", true)}; downloadNotifications=${prefs.getBoolean("download_notifications", true)}; diagnostics=${DiagnosticsLog.isEnabled(requireContext())}")
+        }
     }
 
     companion object { const val PREFS = "instaviewer_settings" }
