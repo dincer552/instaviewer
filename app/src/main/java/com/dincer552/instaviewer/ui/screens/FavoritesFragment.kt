@@ -40,6 +40,7 @@ class FavoritesFragment : Fragment() {
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
         val context = requireContext()
+        DiagnosticsLog.add(context, "FAVORITES_SCREEN_OPEN", "Favoriler ekranı açıldı")
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(16.dp(), 12.dp(), 16.dp(), 12.dp())
@@ -68,6 +69,7 @@ class FavoritesFragment : Fragment() {
             spinner.setSelection(sortMode, false)
             spinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
                 override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                    if (sortMode != position) DiagnosticsLog.add(requireContext(), "FAVORITES_SORT_CHANGED", "sortMode=$position")
                     sortMode = position
                     render()
                 }
@@ -146,13 +148,21 @@ class FavoritesFragment : Fragment() {
         })
         val actions = LinearLayout(context).apply { gravity = Gravity.END }
         actions.addView(action("Aç") {
+            DiagnosticsLog.add(context, "FAVORITE_OPEN_REQUEST", "id=${item.id}; platform=${item.platform}; ${DiagnosticsLog.safeUrl(item.url)}")
             runCatching {
                 findNavController().navigate(R.id.player_fragment, Bundle().apply { putString("url", item.url) })
-            }.onFailure { Toast.makeText(context, "Bağlantı açılamadı.", Toast.LENGTH_SHORT).show() }
+                DiagnosticsLog.add(context, "FAVORITE_OPEN_SUCCESS", "id=${item.id}")
+            }.onFailure {
+                DiagnosticsLog.add(context, "FAVORITE_OPEN_ERROR", "id=${item.id}; favori açılamadı", it)
+                Toast.makeText(context, "Bağlantı açılamadı.", Toast.LENGTH_SHORT).show()
+            }
         })
         actions.addView(action("Favoriden çıkar", Color.rgb(255, 130, 130)) {
+            DiagnosticsLog.add(context, "FAVORITE_REMOVE_REQUEST", "id=${item.id}; platform=${item.platform}")
             viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
-                DatabaseProvider.getDatabase(context).mediaContentDao().setFavorite(item.id, false)
+                runCatching { DatabaseProvider.getDatabase(context).mediaContentDao().setFavorite(item.id, false) }
+                    .onSuccess { DiagnosticsLog.add(context, "FAVORITE_REMOVE_SUCCESS", "id=${item.id}") }
+                    .onFailure { DiagnosticsLog.add(context, "FAVORITE_REMOVE_ERROR", "id=${item.id}", it) }
             }
         })
         card.addView(actions)
