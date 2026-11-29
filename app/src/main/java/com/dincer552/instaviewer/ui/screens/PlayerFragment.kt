@@ -27,6 +27,13 @@ import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
+import androidx.work.Constraints
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.workDataOf
+import com.dincer552.instaviewer.downloader.InstagramDownloadWorker
 import com.dincer552.instaviewer.R
 import com.dincer552.instaviewer.BuildConfig
 import com.dincer552.instaviewer.util.LinkValidator
@@ -474,50 +481,39 @@ class PlayerFragment : Fragment() {
     }
 
     private fun downloadInstagramVideo(permalink: String) {
-        val context = requireContext()
-        val downloadPrefs = context.getSharedPreferences("instaviewer_settings", Context.MODE_PRIVATE)
-        Toast.makeText(context, "İndirme bağlantısı hazırlanıyor…", Toast.LENGTH_SHORT).show()
-        DiagnosticsLog.add(context, "INSTAGRAM_DOWNLOAD_RESOLVE_START", "İndirme için yeni, kısa ömürlü akış bağlantısı isteniyor")
-
-        viewLifecycleOwner.lifecycleScope.launch {
-            val quality = when (downloadPrefs.getString("download_quality", "Otomatik")) {
-                "Yüksek" -> "high"
-                "Standart" -> "standard"
-                else -> "auto"
-            }
-            val playback = withContext(Dispatchers.IO) { resolveInstagramStream(permalink, quality) }
-            if (!isAdded) return@launch
-
-            if (playback == null) {
-                DiagnosticsLog.add(requireContext(), "INSTAGRAM_DOWNLOAD_RESOLVE_FAILED", "İndirme akış URL'si alınamadı")
-                Toast.makeText(requireContext(), "Bu Reel anonim olarak indirilemiyor. Video oynatılabiliyorsa tekrar dene.", Toast.LENGTH_LONG).show()
-                return@launch
-            }
-
-            try {
-                val shortcode = Regex("/(?:reel|reels)/([A-Za-z0-9_-]+)")
-                    .find(Uri.parse(permalink).path.orEmpty())?.groupValues?.getOrNull(1)
-                    ?: "video"
-                val fileName = "Instagram_$shortcode.mp4"
-                val request = DownloadManager.Request(Uri.parse(BuildConfig.MEDIA_RESOLVER_BASE_URL.trimEnd('/') + playback.streamUrl))
-                    .setTitle(fileName)
-                    .setDescription("LinkViewer · Instagram Reel")
-                    .setMimeType("video/mp4")
-                    .setNotificationVisibility(if (downloadPrefs.getBoolean("download_notifications", true)) DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED else DownloadManager.Request.VISIBILITY_HIDDEN)
-                    .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
-                    .setAllowedOverMetered(!downloadPrefs.getBoolean("wifi_only", false))
-                    .setAllowedOverRoaming(downloadPrefs.getBoolean("allow_roaming", false))
-
-                val manager = requireContext().getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-                val downloadId = manager.enqueue(request)
-                DiagnosticsLog.add(requireContext(), "INSTAGRAM_DOWNLOAD_QUEUED",
-                    "DownloadManager id=$downloadId; file=$fileName; resolver stream used")
-                Toast.makeText(requireContext(), "Video indirilmeye başladı. Bildirimlerden takip edebilirsin.", Toast.LENGTH_LONG).show()
-            } catch (e: Exception) {
-                DiagnosticsLog.add(requireContext(), "INSTAGRAM_DOWNLOAD_ERROR", "Instagram Reel indirme kuyruğuna eklenemedi", e)
-                Toast.makeText(requireContext(), "İndirme başlatılamadı. Logları kontrol et.", Toast.LENGTH_LONG).show()
-            }
+        val context = requireContext().applicationContext
+        val downloadPrefs = requireContext().getSharedPreferences("instaviewer_settings", Context.MODE_PRIVATE)
+        val quality = when (downloadPrefs.getString("download_quality", "Otomatik")) {
+            "Yüksek" -> "high"
+            "Standart" -> "standard"
+            else -> "auto"
         }
+        val shortcode = Regex("/(?:reel|reels)/([A-Za-z0-9_-]+)")
+            .find(Uri.parse(permalink).path.orEmpty())?.groupValues?.getOrNull(1) ?: "video"
+        val fileName = "Instagram_$shortcode.mp4"
+        val wifiOnly = downloadPrefs.getBoolean("wifi_only", false)
+        val constraints = Constraints.Builder()
+            .setRequiredNetworkType(if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED)
+            .build()
+        val request = OneTimeWorkRequestBuilder<InstagramDownloadWorker>()
+            .setInputData(workDataOf(
+                InstagramDownloadWorker.KEY_URL to permalink,
+                InstagramDownloadWorker.KEY_QUALITY to quality,
+                InstagramDownloadWorker.KEY_FILE_NAME to fileName,
+                InstagramDownloadWorker.KEY_WIFI_ONLY to wifiOnly,
+                InstagramDownloadWorker.KEY_ALLOW_ROAMING to downloadPrefs.getBoolean("allow_roaming", false),
+                InstagramDownloadWorker.KEY_NOTIFICATIONS to downloadPrefs.getBoolean("download_notifications", true)
+            ))
+            .setConstraints(constraints)
+            .build()
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            "instagram-download-$shortcode-${System.currentTimeMillis()}",
+            ExistingWorkPolicy.KEEP,
+            request
+        )
+        DiagnosticsLog.add(context, "INSTAGRAM_DOWNLOAD_WORK_QUEUED",
+            "WorkManager id=${request.id}; file=$fileName; wifiOnly=$wifiOnly")
+        Toast.makeText(requireContext(), "İndirme kuyruğa alındı. Menü değiştirsen de devam edecek.", Toast.LENGTH_LONG).show()
     }
 
     private fun downloadDirectMedia(url: String) {
