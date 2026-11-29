@@ -145,7 +145,7 @@ class DownloadsFragment : Fragment() {
             val previous = lastTelemetry.put(row.id, signature)
             if (previous != signature) {
                 DiagnosticsLog.add(context, "DOWNLOAD_STATE_CHANGED",
-                    "id=${row.id}; title=${row.title}; status=${statusLabel(row.status)}; progress=${if (percent >= 0) "$percent%" else "unknown"}; downloaded=${row.downloaded}; total=${row.total}; reason=${row.reason}")
+                    "id=${row.id}; title=${row.title}; status=${statusLabel(row.status)}; progress=${if (percent >= 0) "$percent%" else "unknown"}; downloaded=${row.downloaded}; total=${row.total}; reason=${row.reason}; failure=${if (row.status == DownloadManager.STATUS_FAILED) failureReason(row.reason) else "none"}")
             }
         }
         val liveIds = rows.map { it.id }.toSet()
@@ -356,6 +356,7 @@ class DownloadsFragment : Fragment() {
             if (folderUri == null) throw IllegalStateException("Downloads folder URI unavailable")
             startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(folderUri, "vnd.android.document/directory")
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+            DiagnosticsLog.add(context, "DOWNLOAD_FOLDER_OPEN", "Downloads klasör intenti gönderildi")
         } catch (e: Exception) {
             DiagnosticsLog.add(context, "DOWNLOAD_FOLDER_OPEN_FALLBACK", "Klasör görünümü açılamadı; belge seçici deneniyor", e)
             try {
@@ -418,13 +419,13 @@ class DownloadsFragment : Fragment() {
         val context = context ?: return
         val url = row.sourceUrl
         if (url.isNullOrBlank()) {
+            DiagnosticsLog.add(context, "DOWNLOAD_STOP_REJECTED", "Kaynak bağlantısı kayıtlı olmadığı için durdur/devam kaydı oluşturulamadı; id=${row.id}")
             Toast.makeText(context, "Bu indirme için yeniden başlatma bağlantısı kayıtlı değil.", Toast.LENGTH_LONG).show()
             return
         }
         try {
             val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
             saveStoppedDownload(row)
-            manager.remove(row.id)
             val removed = manager.remove(row.id)
             DiagnosticsLog.add(context, "DOWNLOAD_STOPPED", "id=${row.id}; file=${row.title}; managerRemoved=$removed; partial file discarded")
             Toast.makeText(context, "İndirme durduruldu. Devam Et seçeneği yeniden başlatır.", Toast.LENGTH_SHORT).show()
@@ -437,8 +438,12 @@ class DownloadsFragment : Fragment() {
 
     private fun resumeDownload(row: DownloadRow) {
         val context = context ?: return
-        val url = row.sourceUrl ?: return
+        val url = row.sourceUrl ?: run {
+            DiagnosticsLog.add(context, "DOWNLOAD_RESUME_REJECTED", "Kaynak bağlantısı bulunamadı; title=${row.title}")
+            return
+        }
         try {
+            DiagnosticsLog.add(context, "DOWNLOAD_RESUME_START", "title=${row.title}; source=${DiagnosticsLog.safeUrl(url)}")
             val prefs = context.getSharedPreferences("instaviewer_settings", Context.MODE_PRIVATE)
             val wifiOnly = prefs.getBoolean("wifi_only", false)
             val allowRoaming = prefs.getBoolean("allow_roaming", false)
@@ -500,7 +505,7 @@ class DownloadsFragment : Fragment() {
                     }
                     val manager = requireContext().getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
                     val removed = manager.remove(row.id)
-                    DiagnosticsLog.add(requireContext(), "DOWNLOAD_REMOVED", "id=" + row.id + "; removed=" + removed)
+                    DiagnosticsLog.add(requireContext(), "DOWNLOAD_REMOVED", "id=" + row.id + "; title=" + row.title + "; removed=" + removed)
                     refreshDownloads()
                     Toast.makeText(requireContext(), if (removed > 0) "İndirme silindi." else "İndirme kaydı kaldırılamadı.", Toast.LENGTH_SHORT).show()
                 } catch (e: Exception) {
