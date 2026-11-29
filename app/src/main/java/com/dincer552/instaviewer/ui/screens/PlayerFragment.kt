@@ -472,6 +472,7 @@ class PlayerFragment : Fragment() {
 
     private fun downloadInstagramVideo(permalink: String) {
         val context = requireContext()
+        val downloadPrefs = context.getSharedPreferences("instaviewer_settings", Context.MODE_PRIVATE)
         Toast.makeText(context, "İndirme bağlantısı hazırlanıyor…", Toast.LENGTH_SHORT).show()
         DiagnosticsLog.add(context, "INSTAGRAM_DOWNLOAD_RESOLVE_START", "İndirme için yeni, kısa ömürlü akış bağlantısı isteniyor")
 
@@ -512,6 +513,7 @@ class PlayerFragment : Fragment() {
     }
 
     private fun downloadDirectMedia(url: String) {
+        val downloadPrefs = requireContext().getSharedPreferences("instaviewer_settings", Context.MODE_PRIVATE)
         if (!LinkValidator.isDirectMediaUrl(url)) {
             Toast.makeText(requireContext(), "Bu bağlantı doğrudan video dosyası değil.", Toast.LENGTH_LONG).show()
             return
