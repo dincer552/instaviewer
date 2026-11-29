@@ -439,6 +439,7 @@ class PlayerFragment : Fragment() {
     private fun showDownloadOptions() {
         val url = currentUrl ?: return
         DiagnosticsLog.add(requireContext(), "DOWNLOAD_OPTIONS_OPEN", "Platform=$currentPlatform")
+        val downloadPrefs = requireContext().getSharedPreferences("instaviewer_settings", Context.MODE_PRIVATE)
         when (currentPlatform) {
             "Direct Media" -> downloadDirectMedia(url)
             "Instagram" -> {
@@ -495,8 +496,8 @@ class PlayerFragment : Fragment() {
                     .setMimeType("video/mp4")
                     .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                     .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
-                    .setAllowedOverMetered(true)
-                    .setAllowedOverRoaming(false)
+                    .setAllowedOverMetered(!downloadPrefs.getBoolean("wifi_only", false))
+                    .setAllowedOverRoaming(downloadPrefs.getBoolean("allow_roaming", false))
 
                 val manager = requireContext().getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
                 val downloadId = manager.enqueue(request)
@@ -525,7 +526,7 @@ class PlayerFragment : Fragment() {
                 .setDescription("LinkViewer – yalnızca indirme hakkınız olan içerikler")
                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                 .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
-                .setAllowedOverMetered(true).setAllowedOverRoaming(false)
+                .setAllowedOverMetered(!downloadPrefs.getBoolean("wifi_only", false)).setAllowedOverRoaming(downloadPrefs.getBoolean("allow_roaming", false))
             when {
                 fileName.endsWith(".mp4", true) || fileName.endsWith(".m4v", true) -> request.setMimeType("video/mp4")
                 fileName.endsWith(".webm", true) -> request.setMimeType("video/webm")
