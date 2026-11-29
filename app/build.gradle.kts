@@ -10,7 +10,7 @@ val signingStorePath = System.getenv("ANDROID_KEYSTORE_PATH")
 
 android {
     namespace = "com.dincer552.instaviewer"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.dincer552.instaviewer"
@@ -80,6 +80,9 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer:1.4.1")
     implementation("androidx.media3:media3-ui:1.4.1")
     implementation("androidx.media3:media3-session:1.4.1")
+
+    // Maintained YouTube IFrame wrapper; sets the Android app identity as the player origin/Referer.
+    implementation("com.pierfrancescosoffritti.androidyoutubeplayer:core:13.1.0")
 
     implementation("androidx.work:work-runtime-ktx:2.9.1")
 
