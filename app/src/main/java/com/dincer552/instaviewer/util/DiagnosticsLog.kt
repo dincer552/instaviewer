@@ -119,7 +119,7 @@ object DiagnosticsLog {
             "(?i)([\"']?(?:authorization|cookie|set-cookie|access[_-]?token|refresh[_-]?token|token|password|passwd|api[_-]?key|client[_-]?secret|signature|secret)[\"']?\\s*[:=]\\s*[\"']?)[^\"'\\s,;}]+"
         )
         safe = sensitive.replace(safe) { "${it.groupValues[1]}<redacted>" }
-        safe = safe.replace(Regex("(?i)([?&](?:token|access_token|refresh_token|signature|sig|api_key|key)=)[^&#\\s]+"), "$1<redacted>")
+        safe = safe.replace(Regex("(?i)([?&](?:token|access_token|refresh_token|signature|sig|api_key|key)=)[^&#\\s]+")) { "${it.groupValues[1]}<redacted>" }
         safe = safe.replace(Regex("(?i)Bearer\\s+[A-Za-z0-9._~+/=-]+"), "Bearer <redacted>")
         return safe
     }
