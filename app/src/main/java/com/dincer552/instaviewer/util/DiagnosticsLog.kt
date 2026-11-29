@@ -2,40 +2,120 @@ package com.dincer552.instaviewer.util
 
 import android.content.Context
 import android.util.Log
+import java.io.File
+import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+/**
+ * Central, opt-out diagnostic trail.
+ *
+ * Events describe operations and decisions rather than dumping source lines or secrets.
+ * Logs are kept in app-private storage and rotated to keep disk use bounded.
+ */
 object DiagnosticsLog {
     private const val PREFS = "linkviewer_diagnostics"
-    private const val KEY = "entries"
-    private const val MAX_CHARS = 60000
+    private const val KEY_ENABLED = "enabled"
+    private const val LOG_FILE = "system.log"
+    private const val ROTATED_FILE = "system.log.1"
+    private const val MAX_FILE_BYTES = 512 * 1024L
+    private const val MAX_READ_CHARS = 220_000
 
     @Synchronized
+    fun isEnabled(context: Context): Boolean =
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_ENABLED, true)
+
+    @Synchronized
+    fun setEnabled(context: Context, enabled: Boolean) {
+        val app = context.applicationContext
+        val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val old = prefs.getBoolean(KEY_ENABLED, true)
+        if (old == enabled) return
+        // Always record the user's explicit logging choice, including the transition to OFF.
+        writeLine(app, "LOGGING_SETTING", "enabled=$enabled (previous=$old)", null)
+        prefs.edit().putBoolean(KEY_ENABLED, enabled).apply()
+        if (enabled) writeLine(app, "LOGGING_ENABLED", "Tanılama kaydı etkinleştirildi", null)
+    }
+
+    @JvmOverloads
+    @Synchronized
     fun add(context: Context, stage: String, message: String, error: Throwable? = null) {
+        val app = context.applicationContext
+        if (!isEnabled(app)) return
+        writeLine(app, stage, message, error)
+    }
+
+    private fun writeLine(context: Context, stage: String, message: String, error: Throwable?) {
         val timestamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US).format(Date())
+        val safeStage = stage.replace(Regex("[^A-Za-z0-9_.-]"), "_").take(60)
         val detail = buildString {
-            append(timestamp).append(" | ").append(stage).append(" | ").append(message)
+            append(timestamp).append(" | ")
+                .append(Thread.currentThread().name).append(" | ")
+                .append(safeStage).append(" | ")
+                .append(redact(message).take(2500))
             if (error != null) {
-                append(" | ").append(error.javaClass.simpleName).append(": ").append(error.message ?: "no message")
-                error.stackTrace.take(8).forEach { append("\n    at ").append(it) }
+                append(" | ").append(error.javaClass.simpleName).append(": ")
+                    .append(redact(error.message ?: "no message").take(1000))
+                error.stackTrace.take(12).forEach { append("\n    at ").append(it.toString()) }
+                error.cause?.let {
+                    append("\n    caused by ").append(it.javaClass.simpleName).append(": ")
+                        .append(redact(it.message ?: "").take(500))
+                }
             }
         }
         Log.d("LinkViewerDiag", detail)
-        val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        prefs.edit().putString(KEY, (prefs.getString(KEY, "").orEmpty() + detail + "\n").takeLast(MAX_CHARS)).apply()
+        runCatching {
+            val directory = File(context.filesDir, "diagnostics")
+            if (!directory.exists() && !directory.mkdirs()) return@runCatching
+            val current = File(directory, LOG_FILE)
+            if (current.exists() && current.length() >= MAX_FILE_BYTES) {
+                val rotated = File(directory, ROTATED_FILE)
+                if (rotated.exists()) rotated.delete()
+                current.renameTo(rotated)
+            }
+            FileOutputStream(current, true).bufferedWriter(Charsets.UTF_8).use {
+                it.append(detail).append('\n')
+            }
+        }.onFailure { Log.e("LinkViewerDiag", "Log dosyasına yazılamadı", it) }
     }
 
-    fun read(context: Context): String =
-        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString(KEY, "").orEmpty().ifBlank { "Henüz tanılama kaydı yok." }
+    fun read(context: Context): String {
+        val directory = File(context.applicationContext.filesDir, "diagnostics")
+        val rotated = File(directory, ROTATED_FILE)
+        val current = File(directory, LOG_FILE)
+        val content = buildString {
+            if (rotated.exists()) append(rotated.readText(Charsets.UTF_8)).append('\n')
+            if (current.exists()) append(current.readText(Charsets.UTF_8))
+        }
+        return content.takeLast(MAX_READ_CHARS).ifBlank {
+            "Henüz tanılama kaydı yok. Log toplama: " +
+                if (isEnabled(context)) "Açık" else "Kapalı"
+        }
+    }
 
+    @Synchronized
     fun clear(context: Context) {
-        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY).apply()
+        val directory = File(context.applicationContext.filesDir, "diagnostics")
+        File(directory, LOG_FILE).delete()
+        File(directory, ROTATED_FILE).delete()
+        add(context, "LOG_CLEARED", "Kullanıcı tanılama kayıtlarını temizledi")
     }
 
     fun safeUrl(url: String): String = runCatching {
         val uri = java.net.URI(url)
-        "${uri.scheme}://${uri.host}${uri.rawPath.orEmpty()}"
+        val host = uri.host ?: return@runCatching "URL_HOST_UNAVAILABLE"
+        "${uri.scheme}://$host${uri.rawPath.orEmpty()}"
     }.getOrDefault("URL çözümlenemedi")
+
+    private fun redact(value: String): String {
+        var safe = value
+        val sensitive = Regex(
+            "(?i)(authorization|cookie|set-cookie|access[_-]?token|refresh[_-]?token|token|password|passwd|api[_-]?key)(\\s*[=:]\\s*)[^\\s,;]+"
+        )
+        safe = sensitive.replace(safe) { "${it.groupValues[1]}${it.groupValues[2]}<redacted>" }
+        safe = safe.replace(Regex("(?i)Bearer\\s+[A-Za-z0-9._~+/=-]+"), "Bearer <redacted>")
+        return safe
+    }
 }
