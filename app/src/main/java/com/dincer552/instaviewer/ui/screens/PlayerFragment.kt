@@ -404,28 +404,30 @@ class PlayerFragment : Fragment() {
     private fun openYouTubeExternally(url: String) {
         val context = context ?: return
         val uri = Uri.parse(url)
+        val appIntent = Intent(Intent.ACTION_VIEW, uri)
+            .setPackage("com.google.android.youtube")
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         try {
-            val appIntent = Intent(Intent.ACTION_VIEW, uri)
-                .setPackage("com.google.android.youtube")
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            val resolvedApp = appIntent.resolveActivity(context.packageManager)
-            if (resolvedApp != null) {
-                DiagnosticsLog.add(context, "YOUTUBE_OPEN_APP", "YouTube uygulaması açılıyor; ${DiagnosticsLog.safeUrl(url)}")
-                startActivity(appIntent)
-                return
+            // Try launching the official app directly. This avoids package-visibility query issues.
+            startActivity(appIntent)
+            DiagnosticsLog.add(context, "YOUTUBE_OPEN_APP",
+                "YouTube uygulamasına Shorts yönlendirmesi yapıldı; ${DiagnosticsLog.safeUrl(url)}")
+        } catch (appError: Exception) {
+            DiagnosticsLog.add(context, "YOUTUBE_APP_NOT_AVAILABLE",
+                "YouTube uygulaması açılamadı; tarayıcıya geçiliyor", appError)
+            try {
+                val browserIntent = Intent(Intent.ACTION_VIEW, uri)
+                    .addCategory(Intent.CATEGORY_BROWSABLE)
+                startActivity(browserIntent)
+                DiagnosticsLog.add(context, "YOUTUBE_OPEN_BROWSER",
+                    "Varsayılan tarayıcıya Shorts yönlendirmesi yapıldı")
+            } catch (browserError: Exception) {
+                DiagnosticsLog.add(context, "YOUTUBE_EXTERNAL_OPEN_ERROR",
+                    "YouTube uygulaması veya tarayıcı açılamadı", browserError)
+                Toast.makeText(context,
+                    "YouTube bağlantısı açılamadı. YouTube uygulamasını yükle veya güncelle.",
+                    Toast.LENGTH_LONG).show()
             }
-
-            val browserIntent = Intent(Intent.ACTION_VIEW, uri)
-                .addCategory(Intent.CATEGORY_BROWSABLE)
-            if (browserIntent.resolveActivity(context.packageManager) == null) {
-                throw android.content.ActivityNotFoundException("YouTube veya tarayıcı bulunamadı")
-            }
-            DiagnosticsLog.add(context, "YOUTUBE_OPEN_BROWSER", "YouTube uygulaması yok; varsayılan tarayıcı açılıyor")
-            startActivity(browserIntent)
-        } catch (error: Exception) {
-            DiagnosticsLog.add(context, "YOUTUBE_EXTERNAL_OPEN_ERROR",
-                "YouTube uygulaması/tarayıcı açılamadı", error)
-            Toast.makeText(context, "YouTube bağlantısı açılamadı. YouTube uygulamasını yükle veya güncelle.", Toast.LENGTH_LONG).show()
         }
     }
 
