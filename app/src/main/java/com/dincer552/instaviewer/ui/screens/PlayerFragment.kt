@@ -480,7 +480,11 @@ class PlayerFragment : Fragment() {
         DiagnosticsLog.add(context, "INSTAGRAM_DOWNLOAD_RESOLVE_START", "İndirme için yeni, kısa ömürlü akış bağlantısı isteniyor")
 
         viewLifecycleOwner.lifecycleScope.launch {
-            val quality = downloadPrefs.getString("download_quality", "Otomatik") ?: "Otomatik"
+            val quality = when (downloadPrefs.getString("download_quality", "Otomatik")) {
+                "Yüksek" -> "high"
+                "Standart" -> "standard"
+                else -> "auto"
+            }
             val playback = withContext(Dispatchers.IO) { resolveInstagramStream(permalink, quality) }
             if (!isAdded) return@launch
 
