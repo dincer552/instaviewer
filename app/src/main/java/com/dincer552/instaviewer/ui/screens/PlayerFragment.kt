@@ -529,7 +529,7 @@ class PlayerFragment : Fragment() {
                 .takeIf { it.isNotBlank() } ?: ("LinkViewer_" + System.currentTimeMillis() + ".mp4")
             val request = DownloadManager.Request(uri)
                 .setTitle(fileName)
-                .setDescription("LinkViewer – yalnızca indirme hakkınız olan içerikler")
+                .setDescription("LinkViewer|url=" + Uri.encode(url))
                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                 .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
                 .setAllowedOverMetered(!downloadPrefs.getBoolean("wifi_only", false)).setAllowedOverRoaming(downloadPrefs.getBoolean("allow_roaming", false))
