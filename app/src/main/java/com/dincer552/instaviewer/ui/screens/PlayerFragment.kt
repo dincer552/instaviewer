@@ -152,7 +152,8 @@ class PlayerFragment : Fragment() {
 
         val appContext = requireContext().applicationContext
         playerView?.visibility = View.VISIBLE
-        playerView?.useController = true
+        val playbackPrefs = requireContext().getSharedPreferences("instaviewer_settings", Context.MODE_PRIVATE)
+        playerView?.useController = playbackPrefs.getBoolean("show_controls", true)
         playerView?.controllerAutoShow = true
         playerView?.controllerShowTimeoutMs = 5000
         pipButton?.visibility = View.VISIBLE
@@ -198,7 +199,7 @@ class PlayerFragment : Fragment() {
             exo.setMediaItem(MediaItem.fromUri(mediaUrl))
             showStatus("Video akışı hazırlanıyor…")
             exo.prepare()
-            exo.playWhenReady = true
+            exo.playWhenReady = playbackPrefs.getBoolean("auto_play", true)
             pipButton?.setOnClickListener {
                 activity?.enterPictureInPictureMode(PictureInPictureParams.Builder().build())
             }
@@ -240,7 +241,7 @@ class PlayerFragment : Fragment() {
         }
     }
 
-    private fun resolveInstagramStream(url: String): InstagramPlayback? {
+    private fun resolveInstagramStream(url: String, preferredQuality: String? = null): InstagramPlayback? {
         var connection: HttpURLConnection? = null
         val appContext = requireContext().applicationContext
         return try {
@@ -255,7 +256,9 @@ class PlayerFragment : Fragment() {
                 setRequestProperty("Accept", "application/json")
                 setRequestProperty("User-Agent", "LinkViewer-Android")
             }
-            val body = JSONObject().put("url", normalized).toString().toByteArray(Charsets.UTF_8)
+            val requestJson = JSONObject().put("url", normalized)
+            if (!preferredQuality.isNullOrBlank()) requestJson.put("quality", preferredQuality.lowercase(java.util.Locale.ROOT))
+            val body = requestJson.toString().toByteArray(Charsets.UTF_8)
             connection.outputStream.use { it.write(body) }
             val status = connection.responseCode
             val responseText = (if (status in 200..299) connection.inputStream else connection.errorStream)
@@ -341,7 +344,7 @@ class PlayerFragment : Fragment() {
             settings.loadsImagesAutomatically = true
             settings.useWideViewPort = true
             settings.loadWithOverviewMode = true
-            settings.mediaPlaybackRequiresUserGesture = true
+            settings.mediaPlaybackRequiresUserGesture = !requireContext().getSharedPreferences("instaviewer_settings", Context.MODE_PRIVATE).getBoolean("auto_play", true)
             settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             webChromeClient = object : WebChromeClient() {
                 override fun onConsoleMessage(message: android.webkit.ConsoleMessage): Boolean {
@@ -477,7 +480,8 @@ class PlayerFragment : Fragment() {
         DiagnosticsLog.add(context, "INSTAGRAM_DOWNLOAD_RESOLVE_START", "İndirme için yeni, kısa ömürlü akış bağlantısı isteniyor")
 
         viewLifecycleOwner.lifecycleScope.launch {
-            val playback = withContext(Dispatchers.IO) { resolveInstagramStream(permalink) }
+            val quality = downloadPrefs.getString("download_quality", "Otomatik") ?: "Otomatik"
+            val playback = withContext(Dispatchers.IO) { resolveInstagramStream(permalink, quality) }
             if (!isAdded) return@launch
 
             if (playback == null) {
@@ -495,7 +499,7 @@ class PlayerFragment : Fragment() {
                     .setTitle(fileName)
                     .setDescription("LinkViewer · Instagram Reel")
                     .setMimeType("video/mp4")
-                    .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                    .setNotificationVisibility(if (downloadPrefs.getBoolean("download_notifications", true)) DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED else DownloadManager.Request.VISIBILITY_HIDDEN)
                     .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
                     .setAllowedOverMetered(!downloadPrefs.getBoolean("wifi_only", false))
                     .setAllowedOverRoaming(downloadPrefs.getBoolean("allow_roaming", false))
