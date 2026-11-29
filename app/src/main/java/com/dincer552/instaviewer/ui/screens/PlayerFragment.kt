@@ -729,10 +729,7 @@ class PlayerFragment : Fragment() {
                 .setPositiveButton("X'te aç") { _, _ -> openInAppOrBrowser(url, "com.twitter.android") }
                 .setNeutralButton("Resmi indirme yardımı") { _, _ -> openInBrowser("https://help.x.com/en/using-x/x-videos") }
                 .setNegativeButton("Kapat", null).show()
-            else -> AlertDialog.Builder(requireContext()).setTitle("İndirme kullanılamıyor")
-                .setMessage("Bu platform bağlantısından doğrudan bir video dosyası alınamadı. Platformun resmi indirme seçeneklerini kullan.")
-                .setPositiveButton("Bağlantıyı aç") { _, _ -> openInBrowser(url) }
-                .setNegativeButton("Kapat", null).show()
+            else -> probeAndOfferDownload(url)
         }
     }
 
@@ -781,23 +778,52 @@ class PlayerFragment : Fragment() {
         }
     }
 
-    private fun downloadDirectMedia(url: String) {
+    private fun probeAndOfferDownload(url: String) {
+        showStatus("Bağlantı doğrudan video dosyası içeriyor mu kontrol ediliyor…")
+        viewLifecycleOwner.lifecycleScope.launch {
+            val media = withContext(Dispatchers.IO) {
+                com.dincer552.instaviewer.media.DirectMediaProbe.resolve(url)
+            }
+            if (!isAdded) return@launch
+            if (media != null) {
+                DiagnosticsLog.add(requireContext(), "DIRECT_MEDIA_PROBE_SUCCESS",
+                    "mime=${media.mimeType}; size=${media.contentLength}; file=${media.fileName}; source=${DiagnosticsLog.safeUrl(url)}")
+                AlertDialog.Builder(requireContext())
+                    .setTitle("Video dosyası bulundu")
+                    .setMessage("Tür: ${media.mimeType}\nBoyut: ${if (media.contentLength > 0) media.contentLength.toString() + " bayt" else "Bilinmiyor"}\nDosya: ${media.fileName}")
+                    .setPositiveButton("İndir") { _, _ -> downloadDirectMedia(url, media) }
+                    .setNegativeButton("Kapat", null)
+                    .show()
+            } else {
+                DiagnosticsLog.add(requireContext(), "DIRECT_MEDIA_PROBE_EMPTY",
+                    "Bu sayfa doğrudan video MIME türü sunmadı; ${DiagnosticsLog.safeUrl(url)}")
+                AlertDialog.Builder(requireContext()).setTitle("Doğrudan video bulunamadı")
+                    .setMessage("Bu bağlantıdan indirilebilir bir video dosyası algılanmadı. Kaynak sayfayı açabilirsin.")
+                    .setPositiveButton("Bağlantıyı aç") { _, _ -> openInBrowser(url) }
+                    .setNegativeButton("Kapat", null).show()
+            }
+        }
+    }
+    private fun downloadDirectMedia(url: String, probedMedia: com.dincer552.instaviewer.media.DirectMediaInfo? = null) {
         val context = requireContext()
         val downloadPrefs = context.getSharedPreferences("instaviewer_settings", Context.MODE_PRIVATE)
         val wifiOnly = downloadPrefs.getBoolean("wifi_only", false)
         val allowRoaming = downloadPrefs.getBoolean("allow_roaming", false)
         val notifications = downloadPrefs.getBoolean("download_notifications", true)
-        if (!LinkValidator.isDirectMediaUrl(url)) {
+        if (!LinkValidator.isDirectMediaUrl(url) && probedMedia == null) {
             DiagnosticsLog.add(context, "DIRECT_DOWNLOAD_REJECTED",
-                "URL doğrudan video uzantısı taşımıyor: ${DiagnosticsLog.safeUrl(url)}")
-            Toast.makeText(context, "Bu bağlantı doğrudan video dosyası değil.", Toast.LENGTH_LONG).show()
+                "URL doğrudan video uzantısı taşımıyor ve MIME doğrulaması yapılmadı: ${DiagnosticsLog.safeUrl(url)}")
+            Toast.makeText(context, "Bu bağlantı doğrulanmış doğrudan video dosyası değil.", Toast.LENGTH_LONG).show()
             return
         }
         try {
             val uri = Uri.parse(url)
             val rawName = uri.lastPathSegment?.substringBefore('?').orEmpty()
-            val fileName = rawName.replace(Regex("""[^A-Za-z0-9._-]"""), "_")
-                .takeIf { it.isNotBlank() } ?: ("LinkViewer_" + System.currentTimeMillis() + ".mp4")
+            var fileName = (probedMedia?.fileName ?: rawName).replace(Regex("""[^A-Za-z0-9._-]"""), "_")
+                .takeIf { it.isNotBlank() } ?: ("InstaViewer_" + System.currentTimeMillis())
+            if (!fileName.contains(".") && probedMedia != null) {
+                fileName += com.dincer552.instaviewer.media.DirectMediaProbe.extensionForMimeType(probedMedia.mimeType)
+            }
             val request = DownloadManager.Request(uri)
                 .setTitle(fileName)
                 .setDescription("LinkViewer|url=" + Uri.encode(url))
@@ -809,6 +835,7 @@ class PlayerFragment : Fragment() {
                 .setAllowedOverMetered(!wifiOnly)
                 .setAllowedOverRoaming(allowRoaming)
             when {
+                probedMedia != null -> request.setMimeType(probedMedia.mimeType)
                 fileName.endsWith(".mp4", true) || fileName.endsWith(".m4v", true) -> request.setMimeType("video/mp4")
                 fileName.endsWith(".webm", true) -> request.setMimeType("video/webm")
                 fileName.endsWith(".mov", true) -> request.setMimeType("video/quicktime")
