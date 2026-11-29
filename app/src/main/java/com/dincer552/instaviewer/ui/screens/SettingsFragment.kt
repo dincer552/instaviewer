@@ -1,16 +1,154 @@
 package com.dincer552.instaviewer.ui.screens
 
+import android.content.Context
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.Switch
+import android.widget.TextView
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.fragment.app.Fragment
-import com.dincer552.instaviewer.R
+import com.dincer552.instaviewer.util.DiagnosticsLog
 
 class SettingsFragment : Fragment() {
-    override fun onCreateView(
-        inflater: LayoutInflater,
-        container: ViewGroup?,
-        savedInstanceState: Bundle?
-    ): View = inflater.inflate(R.layout.fragment_settings, container, false)
+    private val prefs by lazy { requireContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
+    private val density get() = resources.displayMetrics.density
+    private fun Int.dp() = (this * density).toInt()
+    private var content: LinearLayout? = null
+
+    override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
+        val context = requireContext()
+        val scroll = ScrollView(context).apply { setBackgroundColor(Color.rgb(16, 17, 22)) }
+        content = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(16.dp(), 14.dp(), 16.dp(), 28.dp())
+        }
+        scroll.addView(content)
+        content?.addView(TextView(context).apply {
+            text = "Ayarlar"; textSize = 22f; setTextColor(Color.WHITE); setTypeface(typeface, Typeface.BOLD)
+        })
+        section("İNDİRME")
+        choice("İndirme kalitesi", "download_quality", listOf("Otomatik", "Standart", "Yüksek"),
+            "Kaynak destekliyorsa tercih edilen kalite kullanılır.")
+        toggle("Yalnızca Wi-Fi", "wifi_only", false, "Mobil veri kullanıldığında indirmeleri engeller.")
+        toggle("Dolaşımda indirme", "allow_roaming", false, "Yurt dışı veya operatör dolaşımında indirmeye izin ver.")
+        section("GÖRÜNÜM")
+        choice("Tema", "theme", listOf("Sistem", "Koyu", "Açık"), "Tema tercihi uygulama yeniden açıldığında da korunur.")
+        section("OYNATMA")
+        toggle("Otomatik oynatma", "auto_play", true, "Medya açıldığında oynatmayı otomatik başlat.")
+        toggle("Oynatma kontrollerini göster", "show_controls", true, "Video kontrollerini görünür tut.")
+        section("GENEL")
+        toggle("İndirme bildirimleri", "download_notifications", true, "İndirme tamamlandığında Android bildirimi göster.")
+        row("Ayarları sıfırla", "Tüm tercihler varsayılan değerlere döner.") {
+            androidx.appcompat.app.AlertDialog.Builder(requireContext())
+                .setTitle("Ayarları sıfırlansın mı?")
+                .setMessage("Tema, kalite ve ağ tercihleri varsayılan değerlere döner.")
+                .setNegativeButton("Vazgeç", null)
+                .setPositiveButton("Sıfırla") { _, _ ->
+                    prefs.edit().clear().apply()
+                    applyTheme("Sistem")
+                    content?.removeAllViews()
+                    rebuild()
+                }.show()
+        }
+        return scroll
+    }
+
+    private fun rebuild() {
+        val parent = content ?: return
+        parent.addView(TextView(requireContext()).apply {
+            text = "Ayarlar"; textSize = 22f; setTextColor(Color.WHITE); setTypeface(typeface, Typeface.BOLD)
+        })
+        section("İNDİRME")
+        choice("İndirme kalitesi", "download_quality", listOf("Otomatik", "Standart", "Yüksek"), "Kaynak destekliyorsa tercih edilen kalite kullanılır.")
+        toggle("Yalnızca Wi-Fi", "wifi_only", false, "Mobil veri kullanıldığında indirmeleri engeller.")
+        toggle("Dolaşımda indirme", "allow_roaming", false, "Dolaşımda indirmeye izin ver.")
+        section("GÖRÜNÜM")
+        choice("Tema", "theme", listOf("Sistem", "Koyu", "Açık"), "Tema tercihi kalıcıdır.")
+        section("OYNATMA")
+        toggle("Otomatik oynatma", "auto_play", true, "Medya açıldığında oynatmayı otomatik başlat.")
+        toggle("Oynatma kontrollerini göster", "show_controls", true, "Video kontrollerini görünür tut.")
+        section("GENEL")
+        toggle("İndirme bildirimleri", "download_notifications", true, "İndirme tamamlandığında bildirim göster.")
+        row("Ayarları sıfırla", "Tercihleri varsayılana döndür.") {
+            prefs.edit().clear().apply(); applyTheme("Sistem"); parent.removeAllViews(); rebuild()
+        }
+    }
+
+    private fun section(title: String) {
+        content?.addView(TextView(requireContext()).apply {
+            text = title; textSize = 10f; setTextColor(Color.rgb(150, 160, 180))
+            setTypeface(typeface, Typeface.BOLD); setPadding(2.dp(), 20.dp(), 2.dp(), 7.dp())
+        })
+    }
+
+    private fun choice(title: String, key: String, options: List<String>, subtitle: String) {
+        val current = prefs.getString(key, options.first()) ?: options.first()
+        row(title, "$subtitle\nSeçili: $current") {
+            androidx.appcompat.app.AlertDialog.Builder(requireContext())
+                .setTitle(title).setSingleChoiceItems(options.toTypedArray(), options.indexOf(current).coerceAtLeast(0)) { dialog, which ->
+                    val selected = options[which]
+                    prefs.edit().putString(key, selected).apply()
+                    dialog.dismiss()
+                    if (key == "theme") applyTheme(selected)
+                    content?.removeAllViews(); rebuild()
+                }.setNegativeButton("Kapat", null).show()
+        }
+    }
+
+    private fun toggle(title: String, key: String, default: Boolean, subtitle: String) {
+        val context = requireContext()
+        val card = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(13.dp(), 10.dp(), 10.dp(), 10.dp())
+            background = GradientDrawable().apply { setColor(Color.rgb(32,35,42)); cornerRadius = 13.dp().toFloat() }
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 8.dp() }
+        }
+        val texts = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        texts.addView(TextView(context).apply { text = title; textSize = 13f; setTextColor(Color.WHITE); setTypeface(typeface, Typeface.BOLD) })
+        texts.addView(TextView(context).apply { text = subtitle; textSize = 10f; setTextColor(Color.LTGRAY); setPadding(0, 3.dp(), 0, 0) })
+        card.addView(texts, LinearLayout.LayoutParams(0, -2, 1f))
+        card.addView(Switch(context).apply {
+            isChecked = prefs.getBoolean(key, default)
+            setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean(key, checked).apply() }
+        })
+        content?.addView(card)
+    }
+
+    private fun row(title: String, subtitle: String, action: () -> Unit) {
+        val card = LinearLayout(requireContext()).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(13.dp(), 11.dp(), 13.dp(), 11.dp())
+            background = GradientDrawable().apply { setColor(Color.rgb(32,35,42)); cornerRadius = 13.dp().toFloat() }
+            isClickable = true; isFocusable = true
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 8.dp() }
+            setOnClickListener { action() }
+        }
+        card.addView(TextView(requireContext()).apply { text = title; textSize = 13f; setTextColor(Color.WHITE); setTypeface(typeface, Typeface.BOLD) })
+        card.addView(TextView(requireContext()).apply { text = subtitle; textSize = 10f; setTextColor(Color.LTGRAY); setPadding(0, 3.dp(), 0, 0) })
+        content?.addView(card)
+    }
+
+    private fun applyTheme(theme: String) {
+        val mode = when (theme) {
+            "Açık" -> AppCompatDelegate.MODE_NIGHT_NO
+            "Koyu" -> AppCompatDelegate.MODE_NIGHT_YES
+            else -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
+        }
+        AppCompatDelegate.setDefaultNightMode(mode)
+        DiagnosticsLog.add(requireContext(), "THEME_CHANGED", "theme=$theme")
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (isAdded) applyTheme(prefs.getString("theme", "Sistem") ?: "Sistem")
+    }
+
+    companion object { const val PREFS = "instaviewer_settings" }
 }
