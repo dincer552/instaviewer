@@ -18,7 +18,8 @@ object VmLogSender {
             val result = runCatching {
                 val packageInfo = app.packageManager.getPackageInfo(app.packageName, 0)
                 val versionName = packageInfo.versionName ?: "unknown"
-                val versionCode = if (Build.VERSION.SDK_INT >= 28) packageInfo.longVersionCode else @Suppress("DEPRECATION") packageInfo.versionCode.toLong()
+                @Suppress("DEPRECATION")
+                val versionCode = packageInfo.versionCode.toLong()
                 val boundedText = logText.takeLast(480_000)
                 val body = JSONObject()
                     .put("app_id", appId)
