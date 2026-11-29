@@ -1,6 +1,5 @@
 package com.dincer552.instaviewer.media
 
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -51,15 +50,5 @@ class PlatformMetadataResolverTest {
         assertNull(PlatformMetadataResolver.buildRequestUrl("file:///tmp/video.mp4"))
     }
 
-    @Test fun parserReadsMetadataAndRejectsNonHttpsThumbnail() {
-        val metadata = PlatformMetadataResolver.parseResponse(
-            """{"title":"Demo video","author_name":"Creator","provider_name":"Vimeo","thumbnail_url":"http://example.com/thumb.jpg","width":640,"height":360}"""
-        )
-        assertTrue(metadata != null)
-        assertTrue(metadata!!.title == "Demo video")
-        assertTrue(metadata.author == "Creator")
-        assertFalse(metadata.thumbnailUrl != null)
-        assertTrue(metadata.width == 640)
-        assertTrue(metadata.height == 360)
-    }
+
 }

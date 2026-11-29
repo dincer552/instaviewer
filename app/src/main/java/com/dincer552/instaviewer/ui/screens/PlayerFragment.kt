@@ -364,7 +364,7 @@ class PlayerFragment : Fragment() {
         showStatus("Twitch resmi oynatıcısı hazırlanıyor…")
         val web = createWebView()
         val embed = "<iframe class=\"video-frame\" src=\"${htmlEscape(embedUrl)}\" " +
-            "style=\"display:block;width:100%;height:65vh;min-height:300px;max-height:720px;border:0;\" " +
+            "style=\"display:block;width:100%;min-width:400px;height:65vh;min-height:300px;max-height:720px;border:0;\" " +
             "allowfullscreen allow=\"autoplay; fullscreen\"></iframe>"
         web.loadDataWithBaseURL("https://localhost/", htmlDocument(embed, "Twitch video"),
             "text/html", "UTF-8", null)
