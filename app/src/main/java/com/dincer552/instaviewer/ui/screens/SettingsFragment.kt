@@ -179,6 +179,7 @@ class SettingsFragment : Fragment() {
         })
         content?.addView(card)
         row("Sistem loglarını görüntüle", "Olayları, hata nedenlerini ve teknik ayrıntıları incele.") {
+            DiagnosticsLog.add(context, "LOG_VIEW_OPEN", "Ayarlar içinden sistem log görüntüleyicisi açıldı")
             val logText = TextView(context).apply {
                 text = DiagnosticsLog.read(context); textSize = 10f
                 setTextIsSelectable(true); setPadding(14.dp(), 12.dp(), 14.dp(), 12.dp())
@@ -208,12 +209,12 @@ class SettingsFragment : Fragment() {
 
     private fun shareDiagnostics() {
         val context = requireContext()
+        DiagnosticsLog.add(context, "LOG_EXPORT", "Ayarlar içinden tanılama kayıtları paylaşılmak üzere dışa aktarılıyor")
         val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(android.content.Intent.EXTRA_SUBJECT, "LinkViewer sistem tanılama logları")
             putExtra(android.content.Intent.EXTRA_TEXT, DiagnosticsLog.read(context))
         }
-        DiagnosticsLog.add(context, "LOG_EXPORT", "Kullanıcı tanılama kayıtlarını paylaşmayı seçti")
         startActivity(android.content.Intent.createChooser(send, "Sistem loglarını paylaş"))
     }
 
@@ -233,7 +234,7 @@ class SettingsFragment : Fragment() {
             val theme = prefs.getString("theme", "Sistem") ?: "Sistem"
             applyTheme(theme)
             DiagnosticsLog.add(requireContext(), "SETTINGS_SNAPSHOT",
-                "theme=$theme; quality=${prefs.getString("download_quality", "Otomatik")}; wifiOnly=${prefs.getBoolean("wifi_only", false)}; allowRoaming=${prefs.getBoolean("allow_roaming", false)}; autoPlay=${prefs.getBoolean("auto_play", true)}; showControls=${prefs.getBoolean("show_controls", true)}; downloadNotifications=${prefs.getBoolean("download_notifications", true)}; diagnostics=${DiagnosticsLog.isEnabled(requireContext())}")
+                "theme=$theme; quality=${prefs.getString("download_quality", "Otomatik")}; wifiOnly=${prefs.getBoolean("wifi_only", false)}; allowRoaming=${prefs.getBoolean("allow_roaming", false)}; autoPlay=${prefs.getBoolean("auto_play", true)}; showControls=${prefs.getBoolean("show_controls", true)}; downloadNotifications=${prefs.getBoolean("download_notifications", true)}; diagnostics=${DiagnosticsLog.isEnabled(requireContext())}; ${DiagnosticsLog.networkSnapshot(requireContext())}; ${DiagnosticsLog.permissionSnapshot(requireContext())}")
         }
     }
 
