@@ -56,7 +56,7 @@ class InstagramDownloadWorker(
             val streamUrl = "$baseUrl$streamPath"
             val request = DownloadManager.Request(Uri.parse(streamUrl))
                 .setTitle(fileName)
-                .setDescription("LinkViewer · Instagram Reel")
+                .setDescription("LinkViewer|url=" + Uri.encode(permalink))
                 .setMimeType("video/mp4")
                 .setNotificationVisibility(
                     if (notifications) DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED
