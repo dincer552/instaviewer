@@ -85,9 +85,13 @@ object DiagnosticsLog {
         val directory = File(context.applicationContext.filesDir, "diagnostics")
         val rotated = File(directory, ROTATED_FILE)
         val current = File(directory, LOG_FILE)
-        val content = buildString {
-            if (rotated.exists()) append(rotated.readText(Charsets.UTF_8)).append('\n')
-            if (current.exists()) append(current.readText(Charsets.UTF_8))
+        val content = runCatching {
+            buildString {
+                if (rotated.exists()) append(rotated.readText(Charsets.UTF_8)).append('\n')
+                if (current.exists()) append(current.readText(Charsets.UTF_8))
+            }
+        }.getOrElse { error ->
+            return "Log dosyası okunamadı: ${error.javaClass.simpleName}: ${redact(error.message ?: "")}"
         }
         return content.takeLast(MAX_READ_CHARS).ifBlank {
             "Henüz tanılama kaydı yok. Log toplama: " +
@@ -112,9 +116,10 @@ object DiagnosticsLog {
     private fun redact(value: String): String {
         var safe = value
         val sensitive = Regex(
-            "(?i)(authorization|cookie|set-cookie|access[_-]?token|refresh[_-]?token|token|password|passwd|api[_-]?key)(\\s*[=:]\\s*)[^\\s,;]+"
+            "(?i)([\"']?(?:authorization|cookie|set-cookie|access[_-]?token|refresh[_-]?token|token|password|passwd|api[_-]?key|client[_-]?secret|signature|secret)[\"']?\\s*[:=]\\s*[\"']?)[^\"'\\s,;}]+"
         )
-        safe = sensitive.replace(safe) { "${it.groupValues[1]}${it.groupValues[2]}<redacted>" }
+        safe = sensitive.replace(safe) { "${it.groupValues[1]}<redacted>" }
+        safe = safe.replace(Regex("(?i)([?&](?:token|access_token|refresh_token|signature|sig|api_key|key)=)[^&#\\s]+"), "$1<redacted>")
         safe = safe.replace(Regex("(?i)Bearer\\s+[A-Za-z0-9._~+/=-]+"), "Bearer <redacted>")
         return safe
     }
