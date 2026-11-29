@@ -24,6 +24,8 @@ class InstagramDownloadWorker(
         val wifiOnly = inputData.getBoolean(KEY_WIFI_ONLY, false)
         val allowRoaming = inputData.getBoolean(KEY_ALLOW_ROAMING, false)
         val notifications = inputData.getBoolean(KEY_NOTIFICATIONS, true)
+        DiagnosticsLog.add(applicationContext, "INSTAGRAM_WORKER_START",
+            "workId=$id; url=${DiagnosticsLog.safeUrl(permalink)}; quality=$quality; file=$fileName; wifiOnly=$wifiOnly; roaming=$allowRoaming; notifications=$notifications; attempt=$runAttemptCount")
 
         var connection: HttpURLConnection? = null
         return try {
@@ -40,6 +42,8 @@ class InstagramDownloadWorker(
             }
             val payload = JSONObject().put("url", permalink).put("quality", quality)
                 .toString().toByteArray(Charsets.UTF_8)
+            DiagnosticsLog.add(applicationContext, "INSTAGRAM_WORKER_RESOLVER_REQUEST",
+                "POST /v1/instagram/resolve; payloadBytes=${payload.size}; connectTimeoutMs=15000; readTimeoutMs=45000")
             connection.outputStream.use { it.write(payload) }
             val status = connection.responseCode
             val response = (if (status in 200..299) connection.inputStream else connection.errorStream)
@@ -48,7 +52,10 @@ class InstagramDownloadWorker(
                 DiagnosticsLog.add(applicationContext, "INSTAGRAM_DOWNLOAD_WORKER_HTTP", "Resolver HTTP $status")
                 return if (status in 500..599) Result.retry() else Result.failure()
             }
-            val streamPath = JSONObject(response).optString("stream_url")
+            val json = JSONObject(response)
+            val streamPath = json.optString("stream_url")
+            DiagnosticsLog.add(applicationContext, "INSTAGRAM_WORKER_RESOLVER_PARSED",
+                "streamPathValid=${streamPath.startsWith("/v1/instagram/stream/")}; duration=${json.optDouble("duration", 0.0)}; responseBytes=${response.length}")
             if (!streamPath.startsWith("/v1/instagram/stream/")) {
                 DiagnosticsLog.add(applicationContext, "INSTAGRAM_DOWNLOAD_WORKER_INVALID", "Resolver stream_url geçersiz")
                 return Result.failure()
@@ -66,15 +73,17 @@ class InstagramDownloadWorker(
                 .setAllowedOverMetered(!wifiOnly)
                 .setAllowedOverRoaming(allowRoaming)
             val manager = applicationContext.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-            val id = manager.enqueue(request)
+            val downloadId = manager.enqueue(request)
             DiagnosticsLog.add(applicationContext, "INSTAGRAM_DOWNLOAD_ENQUEUED",
-                "DownloadManager id=$id; file=$fileName; WorkManager worker completed enqueue")
+                "DownloadManager id=$downloadId; workId=$id; file=$fileName; mime=video/mp4; meteredAllowed=${!wifiOnly}; roamingAllowed=$allowRoaming")
             Result.success()
         } catch (e: Exception) {
             DiagnosticsLog.add(applicationContext, "INSTAGRAM_DOWNLOAD_WORKER_ERROR", "İndirme kuyruğa alınamadı", e)
             Result.retry()
         } finally {
             connection?.disconnect()
+            DiagnosticsLog.add(applicationContext, "INSTAGRAM_WORKER_FINISH",
+                "workId=$id; stopped=${isStopped}; runAttempt=$runAttemptCount")
         }
     }
 
