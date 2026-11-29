@@ -26,6 +26,23 @@ interface MediaContentDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(media: MediaContent): Long
 
+    @Transaction
+    suspend fun recordHistory(media: MediaContent) {
+        val existing = findByUrl(media.url)
+        if (existing == null) {
+            insert(media)
+        } else {
+            update(existing.copy(
+                platform = media.platform,
+                title = media.title,
+                timestamp = System.currentTimeMillis()
+            ))
+        }
+    }
+
+    @Query("DELETE FROM media_content WHERE isFavorite = 0")
+    suspend fun clearHistoryPreservingFavorites(): Int
+
     @Update
     suspend fun update(media: MediaContent)
 
