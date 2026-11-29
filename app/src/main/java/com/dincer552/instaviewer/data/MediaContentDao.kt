@@ -20,6 +20,9 @@ interface MediaContentDao {
     @Query("SELECT * FROM media_content WHERE platform = :platform ORDER BY timestamp DESC")
     fun getByPlatform(platform: String): Flow<List<MediaContent>>
 
+    @Query("SELECT * FROM media_content WHERE url = :url LIMIT 1")
+    suspend fun findByUrl(url: String): MediaContent?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(media: MediaContent): Long
 
