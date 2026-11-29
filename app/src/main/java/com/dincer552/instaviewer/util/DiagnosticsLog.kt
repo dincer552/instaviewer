@@ -1,6 +1,11 @@
 package com.dincer552.instaviewer.util
 
+import android.Manifest
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.os.Build
+import android.os.Process
 import android.util.Log
 import java.io.File
 import java.io.FileOutputStream
@@ -21,6 +26,44 @@ object DiagnosticsLog {
     private const val ROTATED_FILE = "system.log.1"
     private const val MAX_FILE_BYTES = 512 * 1024L
     private const val MAX_READ_CHARS = 220_000
+    @Volatile private var crashHandlerInstalled = false
+
+    @Synchronized
+    fun installCrashHandler(context: Context) {
+        if (crashHandlerInstalled) return
+        val app = context.applicationContext
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            add(app, "FATAL_UNCAUGHT_EXCEPTION", "thread=${thread.name}; beklenmeyen uygulama hatası", error)
+            if (previous != null) previous.uncaughtException(thread, error)
+            else {
+                Process.killProcess(Process.myPid())
+                kotlin.system.exitProcess(10)
+            }
+        }
+        crashHandlerInstalled = true
+        add(app, "CRASH_HANDLER_READY", "Varsayılan yakalanmamış hata işleyicisi kuruldu")
+    }
+
+    fun networkSnapshot(context: Context): String = runCatching {
+        val manager = context.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val network = manager.activeNetwork
+        val capabilities = network?.let { manager.getNetworkCapabilities(it) }
+        if (network == null || capabilities == null) return@runCatching "connected=false; activeNetwork=null"
+        val transports = mutableListOf<String>()
+        if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) transports.add("WIFI")
+        if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) transports.add("CELLULAR")
+        if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) transports.add("ETHERNET")
+        if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) transports.add("VPN")
+        "connected=true; transports=${transports.joinToString(",")}; internet=${capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)}; validated=${capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)}; metered=${manager.isActiveNetworkMetered}"
+    }.getOrElse { "networkSnapshotError=${it.javaClass.simpleName}: ${redact(it.message ?: "")}" }
+
+    fun permissionSnapshot(context: Context): String {
+        val notifications = if (Build.VERSION.SDK_INT >= 33) {
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        } else true
+        return "postNotificationsGranted=$notifications; sdk=${Build.VERSION.SDK_INT}"
+    }
 
     @Synchronized
     fun isEnabled(context: Context): Boolean =
@@ -65,7 +108,7 @@ object DiagnosticsLog {
                 }
             }
         }
-        Log.d("LinkViewerDiag", detail)
+        if (error == null) Log.d("LinkViewerDiag", detail) else Log.e("LinkViewerDiag", detail, error)
         runCatching {
             val directory = File(context.filesDir, "diagnostics")
             if (!directory.exists() && !directory.mkdirs()) return@runCatching
