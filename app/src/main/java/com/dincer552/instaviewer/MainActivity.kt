@@ -149,13 +149,15 @@ class MainActivity : AppCompatActivity() {
             action == Intent.ACTION_SEND -> {
                 val text = intent.getStringExtra(Intent.EXTRA_TEXT)
                 val url = if (!text.isNullOrBlank()) LinkValidator.extractUrl(text) else null
-                DiagnosticsLog.add(this, "SHARE_INTENT", "Paylaşım alındı; valid=${url != null}; ${url?.let(DiagnosticsLog::safeUrl) ?: "URL bulunamadı"}")
+                DiagnosticsLog.add(this, "SHARE_INTENT", "Paylaşım alındı; valid=${url != null}; ${url?.let(DiagnosticsLog::safeUrl) ?: text?.let(LinkValidator::explainRejection) ?: "Paylaşım metni boş"}")
                 if (url != null) navigateToPlayer(url)
+                else DiagnosticsLog.add(this, "SHARE_INTENT_REJECTED", text?.let(LinkValidator::explainRejection) ?: "EXTRA_TEXT bulunamadı")
             }
             action == Intent.ACTION_VIEW && data != null -> {
                 val valid = LinkValidator.isValidLink(data)
-                DiagnosticsLog.add(this, "VIEW_INTENT", "VIEW alındı; valid=$valid; ${DiagnosticsLog.safeUrl(data)}")
+                DiagnosticsLog.add(this, "VIEW_INTENT", "VIEW alındı; valid=$valid; ${if (valid) DiagnosticsLog.safeUrl(data) else LinkValidator.explainRejection(data)}")
                 if (valid) navigateToPlayer(data)
+                else DiagnosticsLog.add(this, "VIEW_INTENT_REJECTED", LinkValidator.explainRejection(data))
             }
             else -> DiagnosticsLog.add(this, "INTENT_IGNORED", "action=$action; dataPresent=${data != null}")
         }
@@ -182,6 +184,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showDiagnostics() {
+        DiagnosticsLog.add(this, "DIAGNOSTICS_VIEW_OPEN", "Toolbar log ekranı açıldı")
         val text = TextView(this).apply {
             this.text = DiagnosticsLog.read(this@MainActivity)
             textSize = 11f
@@ -191,6 +194,7 @@ class MainActivity : AppCompatActivity() {
         val scroll = ScrollView(this).apply { addView(text) }
         AlertDialog.Builder(this).setTitle("Tanılama kayıtları").setView(scroll)
             .setPositiveButton("Paylaş / gönder") { _, _ ->
+                DiagnosticsLog.add(this, "LOG_EXPORT", "Toolbar üzerinden log paylaşımı başlatıldı")
                 val send = Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
                     putExtra(Intent.EXTRA_SUBJECT, "LinkViewer tanılama logları")
@@ -200,7 +204,6 @@ class MainActivity : AppCompatActivity() {
             }
             .setNeutralButton("Temizle") { _, _ ->
                 DiagnosticsLog.clear(this)
-                DiagnosticsLog.add(this, "LOG_CLEARED", "Kullanıcı logları temizledi")
             }
             .setNegativeButton("Kapat", null).show()
     }
