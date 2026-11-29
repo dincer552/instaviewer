@@ -64,7 +64,7 @@ class FavoritesFragment : Fragment() {
         })
         sortSpinner = Spinner(context).also { spinner ->
             spinner.adapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item,
-                listOf("Tarih · Yeni", "Tarih · Eski", "İsim · A–Z", "İsim · Z–A", "Platform · A–Z", "Platform · Z–A"))
+                listOf("Tarih · Yeni", "Tarih · Eski", "İsim · A–Z", "İsim · Z–A", "Boyut · Büyük", "Boyut · Küçük", "Platform · A–Z", "Platform · Z–A"))
             spinner.setSelection(sortMode, false)
             spinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
                 override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
@@ -109,8 +109,10 @@ class FavoritesFragment : Fragment() {
             1 -> currentItems.sortedBy { it.timestamp }
             2 -> currentItems.sortedBy { (it.title ?: it.url).lowercase(Locale.ROOT) }
             3 -> currentItems.sortedByDescending { (it.title ?: it.url).lowercase(Locale.ROOT) }
-            4 -> currentItems.sortedBy { it.platform.lowercase(Locale.ROOT) }
-            5 -> currentItems.sortedByDescending { it.platform.lowercase(Locale.ROOT) }
+            4 -> currentItems.sortedByDescending { it.fileSize }
+            5 -> currentItems.sortedBy { it.fileSize }
+            6 -> currentItems.sortedBy { it.platform.lowercase(Locale.ROOT) }
+            7 -> currentItems.sortedByDescending { it.platform.lowercase(Locale.ROOT) }
             else -> currentItems.sortedByDescending { it.timestamp }
         }
         target.removeAllViews()
