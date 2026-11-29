@@ -2,6 +2,18 @@ package com.dincer552.instaviewer
 
 import android.content.Intent
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PixelFormat
+import android.graphics.drawable.Drawable
+import android.app.DownloadManager
+import android.content.Context
+import android.animation.ValueAnimator
+import android.view.animation.LinearInterpolator
 import android.view.Menu
 import android.view.MenuItem
 import android.widget.ScrollView
@@ -22,6 +34,16 @@ import com.google.android.material.bottomnavigation.BottomNavigationView
 class MainActivity : AppCompatActivity() {
     private lateinit var navController: NavController
     private lateinit var toolbar: Toolbar
+    private lateinit var bottomNavigation: BottomNavigationView
+    private val downloadStatusHandler = Handler(Looper.getMainLooper())
+    private var downloadArrow: DownloadArrowDrawable? = null
+    private val downloadStatusRunnable = object : Runnable {
+        override fun run() {
+            if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) return
+            updateDownloadNavigationIndicator()
+            downloadStatusHandler.postDelayed(this, 850L)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -48,11 +70,68 @@ class MainActivity : AppCompatActivity() {
             .setIcon(android.R.drawable.ic_menu_info_details)
             .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
 
-        findViewById<BottomNavigationView>(R.id.bottom_navigation).setupWithNavController(navController)
+        bottomNavigation = findViewById(R.id.bottom_navigation)
+        bottomNavigation.setupWithNavController(navController)
+        downloadStatusHandler.post(downloadStatusRunnable)
         navController.addOnDestinationChangedListener { _, destination, _ ->
             DiagnosticsLog.add(this, "NAVIGATION", "Ekran: ${resources.getResourceEntryName(destination.id)}")
         }
         handleIntent(intent)
+    }
+
+    private fun updateDownloadNavigationIndicator() {
+        val manager = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+        var hasActiveDownload = false
+        try {
+            manager.query(DownloadManager.Query())?.use { cursor ->
+                val titleCol = cursor.getColumnIndex(DownloadManager.COLUMN_TITLE)
+                val descCol = cursor.getColumnIndex(DownloadManager.COLUMN_DESCRIPTION)
+                val statusCol = cursor.getColumnIndex(DownloadManager.COLUMN_STATUS)
+                while (cursor.moveToNext()) {
+                    val title = if (titleCol >= 0) cursor.getString(titleCol).orEmpty() else ""
+                    val description = if (descCol >= 0) cursor.getString(descCol).orEmpty() else ""
+                    val status = if (statusCol >= 0) cursor.getInt(statusCol) else DownloadManager.STATUS_FAILED
+                    val isOurDownload = description.contains("LinkViewer", true) || title.startsWith("Instagram_", true)
+                    if (isOurDownload && (status == DownloadManager.STATUS_PENDING ||
+                                status == DownloadManager.STATUS_RUNNING || status == DownloadManager.STATUS_PAUSED)) {
+                        hasActiveDownload = true
+                        break
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            DiagnosticsLog.add(this, "DOWNLOAD_INDICATOR_ERROR", "İndirme durumu okunamadı", e)
+        }
+
+        val item = bottomNavigation.menu.findItem(R.id.downloads_fragment)
+        if (hasActiveDownload) {
+            if (downloadArrow == null) downloadArrow = DownloadArrowDrawable()
+            item.icon = downloadArrow
+            downloadArrow?.start()
+        } else {
+            downloadArrow?.stop()
+            downloadArrow = null
+            item.setIcon(R.drawable.ic_nav_downloads)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        downloadStatusHandler.removeCallbacks(downloadStatusRunnable)
+        downloadStatusHandler.post(downloadStatusRunnable)
+    }
+
+    override fun onPause() {
+        downloadStatusHandler.removeCallbacks(downloadStatusRunnable)
+        downloadArrow?.stop()
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        downloadStatusHandler.removeCallbacks(downloadStatusRunnable)
+        downloadArrow?.stop()
+        downloadArrow = null
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -129,4 +208,58 @@ class MainActivity : AppCompatActivity() {
     override fun onSupportNavigateUp(): Boolean = navController.navigateUp() || super.onSupportNavigateUp()
 
     companion object { private const val MENU_DIAGNOSTICS = 9001 }
+}
+
+private class DownloadArrowDrawable : Drawable() {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(65, 220, 125)
+        style = Paint.Style.STROKE
+        strokeWidth = 3.2f
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private var offset = 0f
+    private var animator: ValueAnimator? = null
+
+    override fun draw(canvas: Canvas) {
+        val b = bounds
+        val cx = b.exactCenterX()
+        val cy = b.exactCenterY() + offset
+        val scale = minOf(b.width(), b.height()).coerceAtMost(28).toFloat() / 28f
+        canvas.save()
+        canvas.translate(cx, cy)
+        canvas.scale(scale, scale)
+        val shaft = Path().apply { moveTo(0f, -10f); lineTo(0f, 8f) }
+        val head = Path().apply { moveTo(-7f, 1f); lineTo(0f, 9f); lineTo(7f, 1f) }
+        canvas.drawPath(shaft, paint)
+        canvas.drawPath(head, paint)
+        canvas.restore()
+    }
+
+    fun start() {
+        if (animator?.isRunning == true) return
+        animator = ValueAnimator.ofFloat(-3.5f, 3.5f).apply {
+            duration = 430L
+            repeatCount = ValueAnimator.INFINITE
+            repeatMode = ValueAnimator.REVERSE
+            interpolator = LinearInterpolator()
+            addUpdateListener {
+                offset = it.animatedValue as Float
+                invalidateSelf()
+            }
+            start()
+        }
+    }
+
+    fun stop() {
+        animator?.cancel()
+        animator = null
+        offset = 0f
+        invalidateSelf()
+    }
+
+    override fun setAlpha(alpha: Int) { paint.alpha = alpha; invalidateSelf() }
+    override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) { paint.colorFilter = colorFilter; invalidateSelf() }
+    @Deprecated("Deprecated in Java")
+    override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
 }
