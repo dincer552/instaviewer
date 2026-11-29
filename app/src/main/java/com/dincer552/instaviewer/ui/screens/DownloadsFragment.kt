@@ -22,6 +22,15 @@ import android.widget.ProgressBar
 import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
+import androidx.work.Constraints
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.workDataOf
+import com.dincer552.instaviewer.downloader.InstagramDownloadWorker
+import org.json.JSONArray
+import org.json.JSONObject
 import androidx.appcompat.app.AlertDialog
 import androidx.fragment.app.Fragment
 import com.dincer552.instaviewer.R
@@ -79,7 +88,8 @@ class DownloadsFragment : Fragment() {
 
     private data class DownloadRow(
         val id: Long, val title: String, val description: String, val status: Int,
-        val reason: Int, val downloaded: Long, val total: Long, val localUri: Uri?, val modifiedAt: Long
+        val reason: Int, val downloaded: Long, val total: Long, val localUri: Uri?, val modifiedAt: Long,
+        val sourceUrl: String? = null, val stopped: Boolean = false
     ) {
         val sizeForSort: Long get() = if (total > 0) total else downloaded
     }
@@ -112,7 +122,8 @@ class DownloadsFragment : Fragment() {
                             if (downloadedCol >= 0) cursor.getLong(downloadedCol) else 0L,
                             if (totalCol >= 0) cursor.getLong(totalCol) else -1L,
                             if (uriCol >= 0) cursor.getString(uriCol)?.let(Uri::parse) else null,
-                            if (dateCol >= 0) cursor.getLong(dateCol) else 0L
+                            if (dateCol >= 0) cursor.getLong(dateCol) else 0L,
+                            description.substringAfter("url=", "").takeIf { it.isNotBlank() }?.let(Uri::decode)
                         )
                     )
                 }
@@ -122,6 +133,7 @@ class DownloadsFragment : Fragment() {
             Toast.makeText(context, "İndirme listesi okunamadı.", Toast.LENGTH_SHORT).show()
         }
 
+        rows.addAll(readStoppedDownloads())
         val sorted = when (sortMode) {
             1 -> rows.sortedWith(compareBy<DownloadRow> { it.modifiedAt }.thenBy { it.id })
             2 -> rows.sortedWith(compareBy<DownloadRow, String>(String.CASE_INSENSITIVE_ORDER) { it.title })
@@ -213,6 +225,12 @@ class DownloadsFragment : Fragment() {
             orientation = LinearLayout.HORIZONTAL
             gravity = android.view.Gravity.END or android.view.Gravity.CENTER_VERTICAL
             setPadding(0, 10.dp(), 0, 0)
+        }
+        if (row.stopped) {
+            actions.addView(actionText("Devam Et", true, Color.rgb(105, 210, 145)) { resumeDownload(row) })
+        } else if (row.status == DownloadManager.STATUS_RUNNING || row.status == DownloadManager.STATUS_PENDING ||
+            row.status == DownloadManager.STATUS_PAUSED) {
+            actions.addView(actionText("Durdur", true, Color.rgb(245, 175, 85)) { stopDownload(row) })
         }
         actions.addView(actionText("Oynat", row.status == DownloadManager.STATUS_SUCCESSFUL) {
             if (row.status == DownloadManager.STATUS_SUCCESSFUL) openDownloadedFile(row)
@@ -334,6 +352,116 @@ class DownloadsFragment : Fragment() {
         }
     }
 
+    private fun stoppedPrefs() = requireContext().getSharedPreferences("instaviewer_stopped_downloads", Context.MODE_PRIVATE)
+
+    private fun readStoppedDownloads(): List<DownloadRow> {
+        val array = runCatching { JSONArray(stoppedPrefs().getString("items", "[]")) }.getOrDefault(JSONArray())
+        val result = mutableListOf<DownloadRow>()
+        for (i in 0 until array.length()) {
+            val item = array.optJSONObject(i) ?: continue
+            val url = item.optString("url").takeIf { it.isNotBlank() } ?: continue
+            result.add(DownloadRow(
+                id = -1L - i, title = item.optString("title", "Instagram_video.mp4"),
+                description = "LinkViewer · Durduruldu", status = DownloadManager.STATUS_PAUSED,
+                reason = 0, downloaded = 0L, total = -1L, localUri = null,
+                modifiedAt = item.optLong("modifiedAt", System.currentTimeMillis()),
+                sourceUrl = url, stopped = true
+            ))
+        }
+        return result
+    }
+
+    private fun saveStoppedDownload(row: DownloadRow) {
+        val url = row.sourceUrl ?: return
+        val prefs = stoppedPrefs()
+        val array = runCatching { JSONArray(prefs.getString("items", "[]")) }.getOrDefault(JSONArray())
+        val item = JSONObject().put("url", url).put("title", row.title)
+            .put("modifiedAt", System.currentTimeMillis())
+        array.put(item)
+        prefs.edit().putString("items", array.toString()).apply()
+    }
+
+    private fun removeStoppedDownload(row: DownloadRow) {
+        val url = row.sourceUrl ?: return
+        val old = runCatching { JSONArray(stoppedPrefs().getString("items", "[]")) }.getOrDefault(JSONArray())
+        val next = JSONArray()
+        for (i in 0 until old.length()) {
+            val item = old.optJSONObject(i) ?: continue
+            if (item.optString("url") != url) next.put(item)
+        }
+        stoppedPrefs().edit().putString("items", next.toString()).apply()
+    }
+
+    private fun stopDownload(row: DownloadRow) {
+        val context = context ?: return
+        val url = row.sourceUrl
+        if (url.isNullOrBlank()) {
+            Toast.makeText(context, "Bu indirme için yeniden başlatma bağlantısı kayıtlı değil.", Toast.LENGTH_LONG).show()
+            return
+        }
+        try {
+            val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+            saveStoppedDownload(row)
+            manager.remove(row.id)
+            DiagnosticsLog.add(context, "DOWNLOAD_STOPPED", "id=${row.id}; file=${row.title}; partial file discarded")
+            Toast.makeText(context, "İndirme durduruldu. Devam Et seçeneği yeniden başlatır.", Toast.LENGTH_SHORT).show()
+            refreshDownloads()
+        } catch (e: Exception) {
+            DiagnosticsLog.add(context, "DOWNLOAD_STOP_ERROR", "İndirme durdurulamadı", e)
+            Toast.makeText(context, "İndirme durdurulamadı.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun resumeDownload(row: DownloadRow) {
+        val context = context ?: return
+        val url = row.sourceUrl ?: return
+        try {
+            val prefs = context.getSharedPreferences("instaviewer_settings", Context.MODE_PRIVATE)
+            val wifiOnly = prefs.getBoolean("wifi_only", false)
+            val allowRoaming = prefs.getBoolean("allow_roaming", false)
+            val notifications = prefs.getBoolean("download_notifications", true)
+            if (url.contains("instagram.com", true)) {
+                val shortcode = Regex("/(?:reel|reels|p)/([A-Za-z0-9_-]+)")
+                    .find(Uri.parse(url).path.orEmpty())?.groupValues?.getOrNull(1) ?: System.currentTimeMillis().toString()
+                val quality = when (prefs.getString("download_quality", "Otomatik")) {
+                    "Yüksek" -> "high"
+                    "Standart" -> "standard"
+                    else -> "auto"
+                }
+                val constraints = Constraints.Builder()
+                    .setRequiredNetworkType(if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED).build()
+                val request = OneTimeWorkRequestBuilder<InstagramDownloadWorker>()
+                    .setInputData(workDataOf(
+                        InstagramDownloadWorker.KEY_URL to url,
+                        InstagramDownloadWorker.KEY_QUALITY to quality,
+                        InstagramDownloadWorker.KEY_FILE_NAME to row.title,
+                        InstagramDownloadWorker.KEY_WIFI_ONLY to wifiOnly,
+                        InstagramDownloadWorker.KEY_ALLOW_ROAMING to allowRoaming,
+                        InstagramDownloadWorker.KEY_NOTIFICATIONS to notifications
+                    )).setConstraints(constraints).build()
+                WorkManager.getInstance(context).enqueueUniqueWork(
+                    "instagram-download-resume-$shortcode-${System.currentTimeMillis()}",
+                    ExistingWorkPolicy.KEEP, request
+                )
+            } else {
+                val request = DownloadManager.Request(Uri.parse(url))
+                    .setTitle(row.title)
+                    .setDescription("LinkViewer|url=" + Uri.encode(url))
+                    .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, row.title)
+                    .setAllowedOverMetered(!wifiOnly).setAllowedOverRoaming(allowRoaming)
+                    .setNotificationVisibility(if (notifications) DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED else DownloadManager.Request.VISIBILITY_HIDDEN)
+                (context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(request)
+            }
+            removeStoppedDownload(row)
+            DiagnosticsLog.add(context, "DOWNLOAD_RESUMED", "file=${row.title}; restarted from beginning")
+            Toast.makeText(context, "İndirme yeniden başlatıldı.", Toast.LENGTH_SHORT).show()
+            refreshDownloads()
+        } catch (e: Exception) {
+            DiagnosticsLog.add(context, "DOWNLOAD_RESUME_ERROR", "İndirme yeniden başlatılamadı", e)
+            Toast.makeText(context, "İndirme yeniden başlatılamadı.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     private fun confirmDelete(row: DownloadRow) {
         AlertDialog.Builder(requireContext())
             .setTitle("İndirme silinsin mi?")
@@ -341,6 +469,12 @@ class DownloadsFragment : Fragment() {
             .setNegativeButton("Vazgeç", null)
             .setPositiveButton("Sil") { _, _ ->
                 try {
+                    if (row.stopped) {
+                        removeStoppedDownload(row)
+                        refreshDownloads()
+                        Toast.makeText(requireContext(), "Durdurulmuş kayıt silindi.", Toast.LENGTH_SHORT).show()
+                        return@setPositiveButton
+                    }
                     val manager = requireContext().getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
                     val removed = manager.remove(row.id)
                     DiagnosticsLog.add(requireContext(), "DOWNLOAD_REMOVED", "id=" + row.id + "; removed=" + removed)
