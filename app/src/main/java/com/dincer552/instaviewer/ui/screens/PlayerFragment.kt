@@ -350,6 +350,7 @@ class PlayerFragment : Fragment() {
             <div id="player" class="video-frame"></div>
             <script>
               var player;
+              var playerReady = false;
               function onYouTubeIframeAPIReady() {
                 player = new YT.Player('player', {
                   width: '100%', height: '100%', videoId: '$videoId',
@@ -358,13 +359,18 @@ class PlayerFragment : Fragment() {
                     origin: 'https://www.youtube.com'
                   },
                   events: {
-                    onReady: function() { AndroidBridge.onPlayerReady(); },
+                    onReady: function() { playerReady = true; AndroidBridge.onPlayerReady(); },
                     onError: function(event) { AndroidBridge.onPlayerError(event.data); }
                   }
                 });
               }
             </script>
             <script src="https://www.youtube.com/iframe_api"></script>
+            <script>
+              setTimeout(function() {
+                if (!playerReady) AndroidBridge.onPlayerError(-1);
+              }, 12000);
+            </script>
         """.trimIndent()
         web.loadDataWithBaseURL("https://www.youtube.com/", htmlDocument(embed, "YouTube video"),
             "text/html", "UTF-8", null)
@@ -485,7 +491,10 @@ class PlayerFragment : Fragment() {
                 }
                 override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
                     DiagnosticsLog.add(requireContext(), "WEB_RESOURCE_ERROR", "mainFrame=${request?.isForMainFrame}; code=${error?.errorCode}; ${error?.description}; ${request?.url?.toString()?.let(DiagnosticsLog::safeUrl)}")
-                    if (request?.isForMainFrame == true) showStatus("İçerik yüklenemedi. Loglar bölümünden hata ayrıntısını görebilirsin.")
+                    if (request?.isForMainFrame == true) {
+                        if (currentPlatform == "YouTube") showYouTubeFallback(error?.errorCode ?: 0)
+                        else showStatus("İçerik yüklenemedi. Loglar bölümünden hata ayrıntısını görebilirsin.")
+                    }
                 }
             }
         }
