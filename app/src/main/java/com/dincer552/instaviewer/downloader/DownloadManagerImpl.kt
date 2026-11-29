@@ -7,12 +7,18 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import java.util.UUID
+import com.dincer552.instaviewer.util.DiagnosticsLog
 
 class DownloadManagerImpl(context: Context) {
 
+    private val appContext = context.applicationContext
     private val workManager = WorkManager.getInstance(context)
 
+    private fun contextForLog() = appContext
+
     fun enqueueDownload(url: String, fileName: String): UUID {
+        DiagnosticsLog.add(contextForLog(), "DOWNLOAD_WORK_ENQUEUE_START",
+            "url=${DiagnosticsLog.safeUrl(url)}; file=$fileName")
         val inputData = Data.Builder()
             .putString(DownloadWorker.KEY_URL, url)
             .putString(DownloadWorker.KEY_FILE_NAME, fileName)
@@ -29,14 +35,17 @@ class DownloadManagerImpl(context: Context) {
             .build()
 
         workManager.enqueue(request)
+        DiagnosticsLog.add(contextForLog(), "DOWNLOAD_WORK_ENQUEUED", "workId=${request.id}; file=$fileName")
         return request.id
     }
 
     fun cancelAllDownloads() {
+        DiagnosticsLog.add(appContext, "DOWNLOAD_WORK_CANCEL_ALL", "tag=download_queue")
         workManager.cancelAllWorkByTag("download_queue")
     }
 
     fun cancelDownload(workId: UUID) {
+        DiagnosticsLog.add(appContext, "DOWNLOAD_WORK_CANCEL", "workId=$workId")
         workManager.cancelWorkById(workId)
     }
 
