@@ -24,7 +24,8 @@ object LinkValidator {
         val uri = runCatching { URI(candidate) }.getOrNull() ?: return null
         if (!uri.scheme.equals("https", ignoreCase = true)) return null
         val originalHost = uri.host?.lowercase(Locale.ROOT) ?: return null
-        if (!isAllowedHost(originalHost) && !isDirectMediaPath(uri.rawPath.orEmpty())) return null
+        if (uri.rawUserInfo != null) return null
+        if (!isAllowedHost(originalHost) && !isDirectMediaPath(uri.rawPath.orEmpty()) && !isGenericHttpsHost(originalHost)) return null
 
         val isInstagram = originalHost == "instagram.com" || originalHost.endsWith(".instagram.com")
         val isTwitter = originalHost == "twitter.com" || originalHost.endsWith(".twitter.com")
@@ -51,7 +52,7 @@ object LinkValidator {
         }
         if (!uri.scheme.equals("https", ignoreCase = true)) return "Yalnızca HTTPS bağlantıları destekleniyor."
         val host = uri.host?.lowercase(Locale.ROOT) ?: return "Bağlantıda alan adı bulunamadı."
-        if (!isAllowedHost(host) && !isDirectMediaPath(uri.rawPath.orEmpty())) {
+        if (!isAllowedHost(host) && !isDirectMediaPath(uri.rawPath.orEmpty()) && !isGenericHttpsHost(host)) {
             return "Desteklenmeyen site veya video dosyası uzantısı: $host"
         }
         return "Bağlantı normalize edilemedi; beklenmeyen doğrulama durumu."
@@ -101,6 +102,24 @@ object LinkValidator {
     }
 
     private fun isAllowedHost(host: String): Boolean = ALLOWED_HOSTS.any { host == it || host.endsWith(".$it") }
+
+    private fun isGenericHttpsHost(host: String): Boolean {
+        if (host == "localhost" || host.endsWith(".local") || host.endsWith(".internal") || host.endsWith(".lan")) return false
+        val labels = host.split('.')
+        if (labels.size < 2 || labels.any { it.isBlank() || !it.matches(Regex("[A-Za-z0-9-]{1,63}")) }) return false
+        val octets = host.split('.').mapNotNull { it.toIntOrNull() }
+        if (octets.size == 4 && octets.all { it in 0..255 }) {
+            val first = octets[0]
+            val second = octets[1]
+            if (first == 0 || first == 10 || first == 127 || first >= 224 ||
+                (first == 169 && second == 254) ||
+                (first == 172 && second in 16..31) ||
+                (first == 192 && second == 168) ||
+                (first == 100 && second in 64..127)) return false
+        }
+        return true
+    }
+
     private fun isDirectMediaPath(path: String): Boolean = VIDEO_EXTENSIONS.any { path.lowercase(Locale.ROOT).endsWith(it) }
 
     private fun cleanQuery(rawQuery: String?, instagram: Boolean): String? {
