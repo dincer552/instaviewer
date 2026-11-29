@@ -42,6 +42,21 @@ object LinkValidator {
         }
     }
 
+    fun explainRejection(raw: String): String {
+        val candidate = URL_PATTERN.find(raw)?.value?.trimEnd('.', ',', ')', ']', '!', '?') ?: raw.trim()
+        val uri = try {
+            URI(candidate)
+        } catch (error: Exception) {
+            return "URL biçimi çözümlenemedi: ${error.javaClass.simpleName}"
+        }
+        if (!uri.scheme.equals("https", ignoreCase = true)) return "Yalnızca HTTPS bağlantıları destekleniyor."
+        val host = uri.host?.lowercase(Locale.ROOT) ?: return "Bağlantıda alan adı bulunamadı."
+        if (!isAllowedHost(host) && !isDirectMediaPath(uri.rawPath.orEmpty())) {
+            return "Desteklenmeyen site veya video dosyası uzantısı: $host"
+        }
+        return "Bağlantı normalize edilemedi; beklenmeyen doğrulama durumu."
+    }
+
     fun detectPlatform(url: String): String {
         val host = runCatching { URI(url).host.orEmpty() }.getOrDefault("").lowercase(Locale.ROOT)
         return when {
