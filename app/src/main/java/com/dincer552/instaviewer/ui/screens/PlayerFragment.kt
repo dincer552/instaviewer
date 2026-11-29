@@ -17,7 +17,6 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.webkit.JavascriptInterface
 import android.widget.Button
 import android.widget.ImageButton
 import android.widget.TextView
@@ -39,6 +38,11 @@ import com.dincer552.instaviewer.R
 import com.dincer552.instaviewer.BuildConfig
 import com.dincer552.instaviewer.util.LinkValidator
 import com.dincer552.instaviewer.util.DiagnosticsLog
+import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.PlayerConstants
+import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.YouTubePlayer
+import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.listeners.AbstractYouTubePlayerListener
+import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.options.IFramePlayerOptions
+import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.views.YouTubePlayerView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -51,6 +55,7 @@ class PlayerFragment : Fragment() {
     private data class InstagramPlayback(val streamUrl: String, val durationSeconds: Double)
     private var exoPlayer: ExoPlayer? = null
     private var mediaWebView: WebView? = null
+    private var youtubePlayerView: YouTubePlayerView? = null
     private var currentUrl: String? = null
     private var currentPlatform: String = "Unknown"
     private var playerView: PlayerView? = null
@@ -314,91 +319,93 @@ class PlayerFragment : Fragment() {
     }
 
     private fun showYouTube(url: String) {
-        val web = createWebView()
-        optionsButton?.text = "İndirme seçenekleri"
         val videoId = LinkValidator.youtubeVideoId(url)
-        val appOrigin = "https://${requireContext().packageName}"
-        DiagnosticsLog.add(requireContext(), "YOUTUBE_EMBED_CHECK",
-            "videoIdFound=${videoId != null}; source=${DiagnosticsLog.safeUrl(url)}; appOrigin=$appOrigin; ${DiagnosticsLog.networkSnapshot(requireContext())}")
+        optionsButton?.text = "İndirme seçenekleri"
 
         if (videoId == null) {
-            showStatus("YouTube bağlantısından video kimliği alınamadı.")
-            showYouTubeFallback(2)
+            DiagnosticsLog.add(requireContext(), "YOUTUBE_VIDEO_ID_INVALID",
+                "YouTube bağlantısından geçerli video kimliği alınamadı; ${DiagnosticsLog.safeUrl(url)}")
+            showYouTubeFallback("INVALID_VIDEO_ID")
             return
         }
 
-        showStatus("YouTube Shorts oynatıcısı yükleniyor…")
+        mediaWebView?.apply {
+            stopLoading()
+            (parent as? ViewGroup)?.removeView(this)
+            destroy()
+        }
+        mediaWebView = null
+
+        youtubePlayerView?.let { old ->
+            viewLifecycleOwner.lifecycle.removeObserver(old)
+            old.release()
+            (old.parent as? ViewGroup)?.removeView(old)
+        }
+
+        playerView?.visibility = View.GONE
+        pipButton?.visibility = View.GONE
         youtubeFallbackButton?.let { (it.parent as? ViewGroup)?.removeView(it) }
         youtubeFallbackButton = null
+        showStatus("YouTube oynatıcısı hazırlanıyor…")
 
-        // YouTube expects the app identity in the HTTP Referer when an iframe is hosted in Android WebView.
-        // Android's loadDataWithBaseURL sets that Referer; use the app's package name as the host.
-        web.addJavascriptInterface(object {
-            @JavascriptInterface
-            fun onPlayerError(code: Int) {
-                activity?.runOnUiThread {
-                    DiagnosticsLog.add(requireContext(), "YOUTUBE_PLAYER_ERROR",
-                        "IFrame API error=$code; videoId=$videoId; source=${DiagnosticsLog.safeUrl(url)}; appOrigin=$appOrigin")
-                    showYouTubeFallback(code)
+        val preferences = requireContext().getSharedPreferences("instaviewer_settings", Context.MODE_PRIVATE)
+        val autoPlay = preferences.getBoolean("auto_play", true)
+        val youtubeView = YouTubePlayerView(requireContext()).apply {
+            id = View.generateViewId()
+            setBackgroundColor(android.graphics.Color.BLACK)
+            enableAutomaticInitialization = false
+        }
+        youtubePlayerView = youtubeView
+
+        val params = android.widget.FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            android.view.Gravity.TOP
+        )
+        rootContainer?.addView(youtubeView, 0, params)
+        viewLifecycleOwner.lifecycle.addObserver(youtubeView)
+
+        // Library 13.1.0 supplies the Android package identity as the player origin/Referer.
+        // Privacy-enhanced mode is YouTube's supported youtube-nocookie embed domain.
+        val playerOptions = IFramePlayerOptions.Builder(requireContext())
+            .controls(1)
+            .rel(0)
+            .fullscreen(1)
+            .privacyEnhancedMode(true)
+            .build()
+
+        DiagnosticsLog.add(requireContext(), "YOUTUBE_PLAYER_INIT",
+            "library=13.1.0; videoId=$videoId; autoPlay=$autoPlay; privacyEnhancedMode=true; lifecycleObserver=true; appId=${requireContext().packageName}")
+
+        youtubeView.initialize(object : AbstractYouTubePlayerListener() {
+            override fun onReady(youTubePlayer: YouTubePlayer) {
+                DiagnosticsLog.add(requireContext(), "YOUTUBE_PLAYER_READY",
+                    "Library player initialized; videoId=$videoId; autoPlay=$autoPlay")
+                statusText?.visibility = View.GONE
+                if (autoPlay) {
+                    youTubePlayer.loadVideo(videoId, 0f)
+                } else {
+                    youTubePlayer.cueVideo(videoId, 0f)
                 }
             }
 
-            @JavascriptInterface
-            fun onPlayerReady() {
-                activity?.runOnUiThread {
-                    DiagnosticsLog.add(requireContext(), "YOUTUBE_PLAYER_READY",
-                        "IFrame API hazır; videoId=$videoId; referrerOrigin=$appOrigin")
-                    statusText?.visibility = View.GONE
-                }
-            }
-
-            @JavascriptInterface
-            fun onPlayerState(state: Int) {
+            override fun onStateChange(
+                youTubePlayer: YouTubePlayer,
+                state: PlayerConstants.PlayerState
+            ) {
                 DiagnosticsLog.add(requireContext(), "YOUTUBE_PLAYER_STATE",
                     "videoId=$videoId; state=$state")
             }
-        }, "AndroidBridge")
 
-        val encodedOrigin = Uri.encode(appOrigin)
-        val embed = """
-            <iframe id="player" class="video-frame"
-              src="https://www.youtube.com/embed/$videoId?playsinline=1&rel=0&enablejsapi=1&origin=$encodedOrigin"
-              title="YouTube Shorts" frameborder="0"
-              referrerpolicy="strict-origin-when-cross-origin"
-              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-              allowfullscreen></iframe>
-            <script>
-              var player;
-              var playerReady = false;
-              function onYouTubeIframeAPIReady() {
-                player = new YT.Player('player', {
-                  events: {
-                    onReady: function() {
-                      playerReady = true;
-                      AndroidBridge.onPlayerReady();
-                    },
-                    onError: function(event) {
-                      AndroidBridge.onPlayerError(event.data);
-                    },
-                    onStateChange: function(event) {
-                      AndroidBridge.onPlayerState(event.data);
-                    }
-                  }
-                });
-              }
-            </script>
-            <script src="https://www.youtube.com/iframe_api"></script>
-            <script>
-              setTimeout(function() {
-                if (!playerReady) AndroidBridge.onPlayerError(-1);
-              }, 15000);
-            </script>
-        """.trimIndent()
-
-        web.loadDataWithBaseURL("$appOrigin/", htmlDocument(embed, "YouTube Shorts"),
-            "text/html", "UTF-8", null)
-        DiagnosticsLog.add(requireContext(), "YOUTUBE_EMBED_REQUEST",
-            "IFrame API; videoId=$videoId; baseUrl=$appOrigin/; iframeOrigin=$appOrigin; referrerPolicy=strict-origin-when-cross-origin")
+            override fun onError(
+                youTubePlayer: YouTubePlayer,
+                error: PlayerConstants.PlayerError
+            ) {
+                DiagnosticsLog.add(requireContext(), "YOUTUBE_PLAYER_ERROR",
+                    "libraryError=$error; videoId=$videoId; source=${DiagnosticsLog.safeUrl(url)}")
+                showYouTubeFallback(error.name)
+            }
+        }, true, playerOptions, null)
     }
 
     private fun openYouTubeExternally(url: String) {
@@ -431,12 +438,27 @@ class PlayerFragment : Fragment() {
         }
     }
 
-    private fun showYouTubeFallback(errorCode: Int) {
-        showStatus(
-            if (errorCode == 0) "Bu YouTube bağlantısı uygulama içinde açılamadı."
-            else "YouTube oynatıcısı videoyu uygulama içinde oynatamadı (hata $errorCode)."
-        )
+    private fun showYouTubeFallback(errorCode: Int) =
+        showYouTubeFallback(errorCode.toString())
+
+    private fun showYouTubeFallback(errorCode: String) {
+        val message = when (errorCode) {
+            "INVALID_VIDEO_ID", "INVALID_PARAMETER_IN_REQUEST" ->
+                "YouTube bağlantısı geçerli bir video içermiyor."
+            "HTML_5_PLAYER" ->
+                "YouTube HTML5 oynatıcısı bu videoyu oynatamadı."
+            "VIDEO_NOT_FOUND" ->
+                "Video bulunamadı, kaldırılmış veya özel olarak ayarlanmış olabilir."
+            "VIDEO_NOT_PLAYABLE_IN_EMBEDDED_PLAYER" ->
+                "Video sahibi bu videonun başka uygulamalarda oynatılmasına izin vermiyor."
+            "REQUEST_MISSING_HTTP_REFERER" ->
+                "YouTube uygulama kimliğini doğrulayamadı. YouTube uygulamasında açmayı dene."
+            else ->
+                "YouTube oynatıcısı bu videoyu uygulama içinde oynatamadı ($errorCode)."
+        }
+        showStatus(message)
         if (youtubeFallbackButton?.parent != null) return
+
         val button = Button(requireContext()).apply {
             text = "YouTube'da izle"
             setOnClickListener {
@@ -639,9 +661,14 @@ class PlayerFragment : Fragment() {
             }
             "YouTube" -> AlertDialog.Builder(requireContext())
                 .setTitle("YouTube indirme seçenekleri")
-                .setMessage("YouTube'un geliştirici politikaları, YouTube videolarının üçüncü taraf uygulamalarda dosya olarak indirilmesini veya Premium dışı çevrimdışı oynatılmasını yasaklıyor. Premium üyeler desteklenen videoları YouTube uygulamasında çevrimdışı kaydedebilir. Kendi videolarını YouTube Studio'dan indirebilirsin.")
+                .setMessage(
+                    "Bu uygulama YouTube bağlantılarını MP4 olarak çekmez. " +
+                    "Kendi yüklediğin videoları YouTube uygulamasında Profil > Videoların > Menü > Cihaza kaydet " +
+                    "veya YouTube Studio > İçerik > Menü > İndir yoluyla kaydedebilirsin. " +
+                    "Premium çevrimdışı indirmeleri yalnızca YouTube uygulamasında kullanılabilir."
+                )
                 .setPositiveButton("YouTube'da aç") { _, _ -> openInAppOrBrowser(url, "com.google.android.youtube") }
-                .setNeutralButton("YouTube Studio") { _, _ -> openInAppOrBrowser("https://studio.youtube.com/", "com.google.android.apps.youtube.creator") }
+                .setNeutralButton("Kendi videolarım (Studio)") { _, _ -> openInAppOrBrowser("https://studio.youtube.com/", "com.google.android.apps.youtube.creator") }
                 .setNegativeButton("Kapat", null).show()
             "X / Twitter" -> AlertDialog.Builder(requireContext())
                 .setTitle("X video indirme seçenekleri")
@@ -794,6 +821,12 @@ class PlayerFragment : Fragment() {
         playerView?.player = null
         mediaWebView?.apply { stopLoading(); loadUrl("about:blank"); removeAllViews(); destroy() }
         mediaWebView = null
+        youtubePlayerView?.let {
+            viewLifecycleOwner.lifecycle.removeObserver(it)
+            it.release()
+            (it.parent as? ViewGroup)?.removeView(it)
+        }
+        youtubePlayerView = null
         rootContainer = null
         playerView = null
         pipButton = null
