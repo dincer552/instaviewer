@@ -390,8 +390,16 @@ class PlayerFragment : Fragment() {
                         "mainFrame=${request?.isForMainFrame}; ${request?.url?.toString()?.let(DiagnosticsLog::safeUrl) ?: "url=null"}")
                     return false
                 }
+                override fun onReceivedHttpError(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                    response: android.webkit.WebResourceResponse?
+                ) {
+                    DiagnosticsLog.add(requireContext(), "WEB_HTTP_ERROR",
+                        "mainFrame=${request?.isForMainFrame}; status=${response?.statusCode}; reason=${response?.reasonPhrase}; ${request?.url?.toString()?.let(DiagnosticsLog::safeUrl)}")
+                }
                 override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
-                    DiagnosticsLog.add(requireContext(), "WEB_RESOURCE_ERROR", "mainFrame=${request?.isForMainFrame}; code=${error?.errorCode}; ${error?.description}")
+                    DiagnosticsLog.add(requireContext(), "WEB_RESOURCE_ERROR", "mainFrame=${request?.isForMainFrame}; code=${error?.errorCode}; ${error?.description}; ${request?.url?.toString()?.let(DiagnosticsLog::safeUrl)}")
                     if (request?.isForMainFrame == true) showStatus("İçerik yüklenemedi. Loglar bölümünden hata ayrıntısını görebilirsin.")
                 }
             }
@@ -530,20 +538,31 @@ class PlayerFragment : Fragment() {
             ))
             .setConstraints(constraints)
             .build()
-        WorkManager.getInstance(context).enqueueUniqueWork(
-            "instagram-download-$shortcode-${System.currentTimeMillis()}",
-            ExistingWorkPolicy.KEEP,
-            request
-        )
-        DiagnosticsLog.add(context, "INSTAGRAM_DOWNLOAD_WORK_QUEUED",
-            "WorkManager id=${request.id}; file=$fileName; wifiOnly=$wifiOnly")
-        Toast.makeText(requireContext(), "İndirme kuyruğa alındı. Menü değiştirsen de devam edecek.", Toast.LENGTH_LONG).show()
+        try {
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                "instagram-download-$shortcode-${System.currentTimeMillis()}",
+                ExistingWorkPolicy.KEEP,
+                request
+            )
+            DiagnosticsLog.add(context, "INSTAGRAM_DOWNLOAD_WORK_QUEUED",
+                "WorkManager id=${request.id}; file=$fileName; quality=$quality; wifiOnly=$wifiOnly; roaming=$allowRoaming; notifications=$notifications")
+            Toast.makeText(requireContext(), "İndirme kuyruğa alındı. Menü değiştirsen de devam edecek.", Toast.LENGTH_LONG).show()
+        } catch (error: Exception) {
+            DiagnosticsLog.add(context, "INSTAGRAM_DOWNLOAD_QUEUE_ERROR", "WorkManager kuyruğuna eklenemedi", error)
+            Toast.makeText(requireContext(), "İndirme kuyruğa eklenemedi. Sistem loglarını kontrol et.", Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun downloadDirectMedia(url: String) {
-        val downloadPrefs = requireContext().getSharedPreferences("instaviewer_settings", Context.MODE_PRIVATE)
+        val context = requireContext()
+        val downloadPrefs = context.getSharedPreferences("instaviewer_settings", Context.MODE_PRIVATE)
+        val wifiOnly = downloadPrefs.getBoolean("wifi_only", false)
+        val allowRoaming = downloadPrefs.getBoolean("allow_roaming", false)
+        val notifications = downloadPrefs.getBoolean("download_notifications", true)
         if (!LinkValidator.isDirectMediaUrl(url)) {
-            Toast.makeText(requireContext(), "Bu bağlantı doğrudan video dosyası değil.", Toast.LENGTH_LONG).show()
+            DiagnosticsLog.add(context, "DIRECT_DOWNLOAD_REJECTED",
+                "URL doğrudan video uzantısı taşımıyor: ${DiagnosticsLog.safeUrl(url)}")
+            Toast.makeText(context, "Bu bağlantı doğrudan video dosyası değil.", Toast.LENGTH_LONG).show()
             return
         }
         try {
@@ -554,23 +573,27 @@ class PlayerFragment : Fragment() {
             val request = DownloadManager.Request(uri)
                 .setTitle(fileName)
                 .setDescription("LinkViewer|url=" + Uri.encode(url))
-                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                .setNotificationVisibility(
+                    if (notifications) DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED
+                    else DownloadManager.Request.VISIBILITY_HIDDEN
+                )
                 .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
-                .setAllowedOverMetered(!downloadPrefs.getBoolean("wifi_only", false)).setAllowedOverRoaming(downloadPrefs.getBoolean("allow_roaming", false))
+                .setAllowedOverMetered(!wifiOnly)
+                .setAllowedOverRoaming(allowRoaming)
             when {
                 fileName.endsWith(".mp4", true) || fileName.endsWith(".m4v", true) -> request.setMimeType("video/mp4")
                 fileName.endsWith(".webm", true) -> request.setMimeType("video/webm")
                 fileName.endsWith(".mov", true) -> request.setMimeType("video/quicktime")
             }
-            val manager = requireContext().getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-            DiagnosticsLog.add(requireContext(), "DIRECT_DOWNLOAD_REQUEST",
-                "url=${DiagnosticsLog.safeUrl(url)}; file=$fileName; wifiOnly=${downloadPrefs.getBoolean("wifi_only", false)}; allowRoaming=${downloadPrefs.getBoolean("allow_roaming", false)}")
+            val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+            DiagnosticsLog.add(context, "DIRECT_DOWNLOAD_REQUEST",
+                "url=${DiagnosticsLog.safeUrl(url)}; file=$fileName; wifiOnly=$wifiOnly; allowRoaming=$allowRoaming; notifications=$notifications")
             val downloadId = manager.enqueue(request)
-            DiagnosticsLog.add(requireContext(), "DOWNLOAD_QUEUED", "DownloadManager id=$downloadId; file=$fileName")
-            Toast.makeText(requireContext(), "İndirme başlatıldı. Bildirimlerden takip edebilirsin.", Toast.LENGTH_LONG).show()
-        } catch (e: Exception) {
-            DiagnosticsLog.add(requireContext(), "DOWNLOAD_ERROR", "DownloadManager başlatılamadı", e)
-            Toast.makeText(requireContext(), "İndirme başlatılamadı. Logları kontrol et.", Toast.LENGTH_LONG).show()
+            DiagnosticsLog.add(context, "DOWNLOAD_QUEUED", "DownloadManager id=$downloadId; file=$fileName; platform=Direct Media")
+            Toast.makeText(context, "İndirme başlatıldı. Bildirimlerden takip edebilirsin.", Toast.LENGTH_LONG).show()
+        } catch (error: Exception) {
+            DiagnosticsLog.add(context, "DOWNLOAD_ERROR", "DownloadManager başlatılamadı", error)
+            Toast.makeText(context, "İndirme başlatılamadı. Logları kontrol et.", Toast.LENGTH_LONG).show()
         }
     }
 
