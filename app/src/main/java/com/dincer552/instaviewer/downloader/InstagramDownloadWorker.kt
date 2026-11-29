@@ -25,7 +25,7 @@ class InstagramDownloadWorker(
         val allowRoaming = inputData.getBoolean(KEY_ALLOW_ROAMING, false)
         val notifications = inputData.getBoolean(KEY_NOTIFICATIONS, true)
         DiagnosticsLog.add(applicationContext, "INSTAGRAM_WORKER_START",
-            "workId=$id; url=${DiagnosticsLog.safeUrl(permalink)}; quality=$quality; file=$fileName; wifiOnly=$wifiOnly; roaming=$allowRoaming; notifications=$notifications; attempt=$runAttemptCount")
+            "workId=$id; url=${DiagnosticsLog.safeUrl(permalink)}; quality=$quality; file=$fileName; wifiOnly=$wifiOnly; roaming=$allowRoaming; notifications=$notifications; attempt=$runAttemptCount; ${DiagnosticsLog.networkSnapshot(applicationContext)}; ${DiagnosticsLog.permissionSnapshot(applicationContext)}")
 
         var connection: HttpURLConnection? = null
         return try {
