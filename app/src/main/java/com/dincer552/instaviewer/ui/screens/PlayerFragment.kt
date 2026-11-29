@@ -111,6 +111,7 @@ class PlayerFragment : Fragment() {
             "Direct Media" -> startDirectMedia(url)
             "Instagram" -> showInstagram(url)
             "YouTube" -> showYouTube(url)
+            "Twitch" -> showTwitch(url)
             "X / Twitter" -> showX(url)
             else -> showPlatformPage(url)
         }
@@ -351,6 +352,25 @@ class PlayerFragment : Fragment() {
         }
     }
 
+    private fun showTwitch(url: String) {
+        val embedUrl = com.dincer552.instaviewer.media.TwitchEmbedResolver.buildEmbedUrl(url)
+        if (embedUrl == null) {
+            DiagnosticsLog.add(requireContext(), "TWITCH_EMBED_UNRESOLVED",
+                "Twitch URL türü tanınmadı; platform sayfasına dönülüyor")
+            showPlatformPage(url)
+            return
+        }
+        optionsButton?.text = "İndirme seçenekleri"
+        showStatus("Twitch resmi oynatıcısı hazırlanıyor…")
+        val web = createWebView()
+        val embed = "<iframe class=\"video-frame\" src=\"${htmlEscape(embedUrl)}\" " +
+            "style=\"display:block;width:100%;height:65vh;min-height:300px;max-height:720px;border:0;\" " +
+            "allowfullscreen allow=\"autoplay; fullscreen\"></iframe>"
+        web.loadDataWithBaseURL("https://localhost/", htmlDocument(embed, "Twitch video"),
+            "text/html", "UTF-8", null)
+        DiagnosticsLog.add(requireContext(), "TWITCH_EMBED_LOADED",
+            "official Twitch iframe; parent=localhost; source=${DiagnosticsLog.safeUrl(url)}")
+    }
     private fun showYouTube(url: String) {
         val videoId = LinkValidator.youtubeVideoId(url)
         optionsButton?.text = "İndirme seçenekleri"
