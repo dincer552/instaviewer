@@ -228,7 +228,8 @@ class PlayerFragment : Fragment() {
     private fun showInstagram(url: String) {
         optionsButton?.text = "İndirme seçenekleri"
         showStatus("Instagram Reel için kaydırılabilir video akışı aranıyor…")
-        DiagnosticsLog.add(requireContext(), "INSTAGRAM_NATIVE_RESOLVE_START", "Anonim public Reel resolver isteği başlıyor")
+        DiagnosticsLog.add(requireContext(), "INSTAGRAM_NATIVE_RESOLVE_START",
+            "Anonim public Reel resolver isteği başlıyor; ${DiagnosticsLog.networkSnapshot(requireContext())}")
 
         viewLifecycleOwner.lifecycleScope.launch {
             val playback = withContext(Dispatchers.IO) { resolveInstagramStream(url) }
@@ -282,7 +283,7 @@ class PlayerFragment : Fragment() {
             val status = connection.responseCode
             val responseText = (if (status in 200..299) connection.inputStream else connection.errorStream)
                 ?.bufferedReader()?.use { it.readText() }.orEmpty()
-            DiagnosticsLog.add(appContext, "INSTAGRAM_RESOLVER_HTTP", "HTTP $status")
+            DiagnosticsLog.add(appContext, "INSTAGRAM_RESOLVER_HTTP", "HTTP $status; requestUrl=${DiagnosticsLog.safeUrl("$baseUrl/v1/instagram/resolve")}; ${DiagnosticsLog.networkSnapshot(appContext)}")
             if (status !in 200..299) {
                 val detail = runCatching { JSONObject(responseText).optString("error") }
                     .getOrDefault("Resolver yanıt vermedi")
