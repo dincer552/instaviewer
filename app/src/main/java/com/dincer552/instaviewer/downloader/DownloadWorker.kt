@@ -14,25 +14,34 @@ class DownloadWorker(
 ) : CoroutineWorker(context, workerParameters) {
 
     override suspend fun doWork(): Result {
-        val url = inputData.getString(KEY_URL) ?: run {
+        val url = inputData.getString(KEY_URL)
+        if (url.isNullOrBlank()) {
             DiagnosticsLog.add(applicationContext, "DOWNLOAD_WORKER_INVALID_INPUT", "URL parametresi yok")
             return Result.failure()
         }
         val fileName = inputData.getString(KEY_FILE_NAME) ?: "download.mp4"
+        DiagnosticsLog.add(applicationContext, "DOWNLOAD_WORKER_START",
+            "workId=$id; url=${DiagnosticsLog.safeUrl(url)}; file=$fileName; attempt=$runAttemptCount; ${DiagnosticsLog.networkSnapshot(applicationContext)}")
 
-        DiagnosticsLog.add(applicationContext, "DOWNLOAD_WORKER_START", "workId=$id; url=${DiagnosticsLog.safeUrl(url)}; file=$fileName")
-        val request = DownloadManager.Request(Uri.parse(url))
-            .setTitle(fileName)
-            .setDescription("LinkViewer download")
-            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-            .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
-            .setAllowedOverMetered(true)
-            .setAllowedOverRoaming(false)
+        return try {
+            val request = DownloadManager.Request(Uri.parse(url))
+                .setTitle(fileName)
+                .setDescription("LinkViewer download")
+                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
+                .setAllowedOverMetered(true)
+                .setAllowedOverRoaming(false)
 
-        val manager = applicationContext.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-        val downloadId = manager.enqueue(request)
-        DiagnosticsLog.add(applicationContext, "DOWNLOAD_WORKER_ENQUEUED", "workId=$id; downloadId=$downloadId; file=$fileName")
-        return Result.success()
+            val manager = applicationContext.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+            val downloadId = manager.enqueue(request)
+            DiagnosticsLog.add(applicationContext, "DOWNLOAD_WORKER_ENQUEUED",
+                "workId=$id; downloadId=$downloadId; file=$fileName")
+            Result.success()
+        } catch (error: Exception) {
+            DiagnosticsLog.add(applicationContext, "DOWNLOAD_WORKER_ERROR",
+                "WorkManager indirmesi DownloadManager kuyruğuna eklenemedi", error)
+            Result.retry()
+        }
     }
 
     companion object {
