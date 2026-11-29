@@ -45,6 +45,8 @@ class DownloadsFragment : Fragment() {
     private var empty: TextView? = null
     private var sortSpinner: Spinner? = null
     private var sortMode = 0
+    private val lastTelemetry = mutableMapOf<Long, String>()
+    private var lastObservedCount = -1
     private val refreshHandler = Handler(Looper.getMainLooper())
     private val refreshRunnable = object : Runnable {
         override fun run() {
@@ -66,6 +68,9 @@ class DownloadsFragment : Fragment() {
         sortSpinner?.setSelection(sortMode, false)
         sortSpinner?.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (sortMode != position) {
+                    DiagnosticsLog.add(requireContext(), "DOWNLOAD_SORT_CHANGED", "sortMode=$position; label=${labels[position]}")
+                }
                 sortMode = position
                 refreshDownloads()
             }
@@ -134,6 +139,21 @@ class DownloadsFragment : Fragment() {
         }
 
         rows.addAll(readStoppedDownloads())
+        rows.forEach { row ->
+            val percent = if (row.total > 0L) ((row.downloaded * 100L) / row.total).toInt().coerceIn(0, 100) else -1
+            val signature = "${row.status}: ${if (row.status == DownloadManager.STATUS_RUNNING) (percent / 10) * 10 else percent}: reason=${row.reason}"
+            val previous = lastTelemetry.put(row.id, signature)
+            if (previous != signature) {
+                DiagnosticsLog.add(context, "DOWNLOAD_STATE_CHANGED",
+                    "id=${row.id}; title=${row.title}; status=${statusLabel(row.status)}; progress=${if (percent >= 0) "$percent%" else "unknown"}; downloaded=${row.downloaded}; total=${row.total}; reason=${row.reason}")
+            }
+        }
+        val liveIds = rows.map { it.id }.toSet()
+        lastTelemetry.keys.retainAll(liveIds)
+        if (lastObservedCount != rows.size) {
+            DiagnosticsLog.add(context, "DOWNLOAD_LIST_COUNT", "count=${rows.size}")
+            lastObservedCount = rows.size
+        }
         val sorted = when (sortMode) {
             1 -> rows.sortedWith(compareBy<DownloadRow> { it.modifiedAt }.thenBy { it.id })
             2 -> rows.sortedWith(compareBy<DownloadRow, String>(String.CASE_INSENSITIVE_ORDER) { it.title })
@@ -145,7 +165,6 @@ class DownloadsFragment : Fragment() {
         list?.removeAllViews()
         empty?.visibility = if (sorted.isEmpty()) View.VISIBLE else View.GONE
         sorted.forEach { list?.addView(createDownloadRow(it)) }
-        DiagnosticsLog.add(context, "DOWNLOADS_REFRESH", "LinkViewer indirme kaydı: " + sorted.size + "; sort=" + sortMode)
     }
 
     private fun createDownloadRow(row: DownloadRow): View {
@@ -308,14 +327,17 @@ class DownloadsFragment : Fragment() {
         val context = context ?: return
         val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
         try {
+            DiagnosticsLog.add(context, "DOWNLOAD_OPEN_REQUEST", "id=${row.id}; title=${row.title}")
             val uri = manager.getUriForDownloadedFile(row.id) ?: row.localUri
             if (uri == null) {
+                DiagnosticsLog.add(context, "DOWNLOAD_OPEN_MISSING_URI", "İndirilen dosya URI'si bulunamadı; id=${row.id}")
                 Toast.makeText(context, "Dosya konumu bulunamadı.", Toast.LENGTH_SHORT).show()
                 return
             }
             val mime = context.contentResolver.getType(uri) ?: "video/*"
             startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+            DiagnosticsLog.add(context, "DOWNLOAD_OPEN_SUCCESS", "id=${row.id}; mime=$mime")
         } catch (e: Exception) {
             DiagnosticsLog.add(context, "DOWNLOAD_OPEN_ERROR", "İndirilen dosya açılamadı", e)
             Toast.makeText(context, "Dosyayı açacak uygulama bulunamadı.", Toast.LENGTH_SHORT).show()
@@ -403,7 +425,8 @@ class DownloadsFragment : Fragment() {
             val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
             saveStoppedDownload(row)
             manager.remove(row.id)
-            DiagnosticsLog.add(context, "DOWNLOAD_STOPPED", "id=${row.id}; file=${row.title}; partial file discarded")
+            val removed = manager.remove(row.id)
+            DiagnosticsLog.add(context, "DOWNLOAD_STOPPED", "id=${row.id}; file=${row.title}; managerRemoved=$removed; partial file discarded")
             Toast.makeText(context, "İndirme durduruldu. Devam Et seçeneği yeniden başlatır.", Toast.LENGTH_SHORT).show()
             refreshDownloads()
         } catch (e: Exception) {
@@ -453,7 +476,7 @@ class DownloadsFragment : Fragment() {
                 (context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(request)
             }
             removeStoppedDownload(row)
-            DiagnosticsLog.add(context, "DOWNLOAD_RESUMED", "file=${row.title}; restarted from beginning")
+            DiagnosticsLog.add(context, "DOWNLOAD_RESUMED", "file=${row.title}; url=${DiagnosticsLog.safeUrl(url)}; platform=${if (url.contains("instagram.com", true)) "Instagram" else "Direct"}; restartedFromBeginning=true; wifiOnly=$wifiOnly; roaming=$allowRoaming; notifications=$notifications")
             Toast.makeText(context, "İndirme yeniden başlatıldı.", Toast.LENGTH_SHORT).show()
             refreshDownloads()
         } catch (e: Exception) {
