@@ -5,6 +5,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
+import androidx.cardview.widget.CardView
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -32,7 +33,7 @@ class HomeFragment : Fragment() {
     private var pasteButton: Button? = null
     private var downloadButton: Button? = null
     private var statusText: TextView? = null
-    private var previewContainer: LinearLayout? = null
+    private var previewContainer: CardView? = null
     private var thumbnailView: ImageView? = null
     private var titleText: TextView? = null
     private var platformText: TextView? = null
