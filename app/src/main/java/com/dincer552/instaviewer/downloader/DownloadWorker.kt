@@ -43,7 +43,7 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
             )
 
         val task = DownloadTask(
-            id = id,
+            id = id.toString(),
             url = url,
             fileName = fileName,
             qualityOption = qualityOption,
