@@ -26,7 +26,7 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
         val success = when (resolveResult) {
             is com.dincer552.instaviewer.platform.adapter.ResolveResult.Success -> resolveResult
             is com.dincer552.instaviewer.platform.adapter.ResolveResult.Error -> {
-                DiagnosticsLog.logDownloadFailed(appContext, id, url, "Resolution failed: ${resolveResult.message}", resolveResult.httpStatus)
+                DiagnosticsLog.logDownloadFailed(appContext, id.toString(), url, "Resolution failed: ${resolveResult.message}", resolveResult.httpStatus)
                 return Result.failure()
             }
         }
@@ -61,7 +61,7 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
         }
 
         return if (result.status == DownloadStatus.COMPLETED) {
-            DiagnosticsLog.logDownloadCompleted(appContext, result.id, url, result.sha256)
+            DiagnosticsLog.logDownloadCompleted(appContext, result.id.toString(), url, result.sha256)
             Result.success()
         } else if (result.retryCount < 3) {
             DiagnosticsLog.logDownloadRetry(appContext, result.id, result.retryCount, result.errorMessage ?: "unknown")

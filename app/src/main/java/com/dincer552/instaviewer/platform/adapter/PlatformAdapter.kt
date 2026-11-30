@@ -1,7 +1,6 @@
 package com.dincer552.instaviewer.platform.adapter
 
 import java.net.URL
-import java.nio.charset.Charsets
 
 import com.dincer552.instaviewer.util.DiagnosticsLog
 import org.json.JSONObject

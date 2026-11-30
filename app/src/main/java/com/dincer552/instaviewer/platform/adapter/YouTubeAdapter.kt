@@ -187,6 +187,6 @@ class YouTubeAdapter : PlatformAdapter {
         //
         // Since we don't embed API keys or implement OAuth in the adapter,
         // we return null. The UI will show official routes instead.
-        null
+        return null
     }
 }

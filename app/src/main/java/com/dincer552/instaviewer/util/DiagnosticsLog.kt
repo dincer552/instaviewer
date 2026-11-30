@@ -27,11 +27,13 @@ object DiagnosticsLog {
     private const val MAX_FILE_BYTES = 512 * 1024L
     private const val MAX_READ_CHARS = 220_000
     @Volatile private var crashHandlerInstalled = false
+    @Volatile private var sharedApplicationContext: Context? = null
 
     @Synchronized
     fun installCrashHandler(context: Context) {
         if (crashHandlerInstalled) return
         val app = context.applicationContext
+        sharedApplicationContext = app
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
             add(app, "FATAL_UNCAUGHT_EXCEPTION", "thread=${thread.name}; beklenmeyen uygulama hatası", error)
@@ -84,8 +86,15 @@ object DiagnosticsLog {
 
     @JvmOverloads
     @Synchronized
-    fun add(context: Context, stage: String, message: String, error: Throwable? = null) {
-        val app = context.applicationContext
+    fun add(context: Context?, stage: String, message: String, error: Throwable? = null) {
+        val app = context?.applicationContext ?: sharedApplicationContext
+        if (app == null) {
+            // Early startup fallback: keep the event visible in Logcat until an app Context is registered.
+            val detail = "$stage | ${redact(message).take(2500)}"
+            if (error == null) Log.d("LinkViewerDiag", detail) else Log.e("LinkViewerDiag", detail, error)
+            return
+        }
+        sharedApplicationContext = app
         if (!isEnabled(app)) return
         writeLine(app, stage, message, error)
     }

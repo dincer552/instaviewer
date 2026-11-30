@@ -33,7 +33,7 @@ class DownloadManagerImpl(context: Context) {
             .build()
 
         workManager.enqueue(request)
-        DiagnosticsLog.logDownloadQueued(contextForLog(), request.id, url)
+        DiagnosticsLog.logDownloadQueued(contextForLog(), request.id.toString(), url)
         return request.id
     }
 
