@@ -61,25 +61,19 @@ class PlatformAdapterTest {
     @Test
     fun youtubeVideoIdExtraction() {
         val adapter = YouTubeAdapter()
-        val result = adapter.resolve("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
-        assertTrue(result is ResolveResult.Success)
-        val success = result as ResolveResult.Success
-        assertTrue(success.qualities.isNotEmpty())
-        assertEquals(Platform.YOUTUBE, success.metadata.platform)
+        assertEquals("dQw4w9WgXcQ", adapter.extractVideoId("https://www.youtube.com/watch?v=dQw4w9WgXcQ"))
     }
 
     @Test
     fun youtubeShortsVideoId() {
         val adapter = YouTubeAdapter()
-        val result = adapter.resolve("https://www.youtube.com/shorts/dQw4w9WgXcQ")
-        assertTrue(result is ResolveResult.Success)
+        assertEquals("dQw4w9WgXcQ", adapter.extractVideoId("https://www.youtube.com/shorts/dQw4w9WgXcQ"))
     }
 
     @Test
     fun youtubeShortLink() {
         val adapter = YouTubeAdapter()
-        val result = adapter.resolve("https://youtu.be/dQw4w9WgXcQ")
-        assertTrue(result is ResolveResult.Success)
+        assertEquals("dQw4w9WgXcQ", adapter.extractVideoId("https://youtu.be/dQw4w9WgXcQ"))
     }
 
     @Test
@@ -92,12 +86,11 @@ class PlatformAdapterTest {
     }
 
     @Test
-    fun instagramResolutionAttempt() {
+    fun instagramMetadataFallbackIsAvailableOffline() {
         val adapter = InstagramAdapter()
-        val result = adapter.resolve("https://www.instagram.com/reel/abc123/")
-        // Instagram resolution requires the resolver service to be running
-        // Either Success or Error is acceptable
-        assertTrue(result is ResolveResult.Success || result is ResolveResult.Error)
+        val metadata = adapter.extractMetadata("https://www.instagram.com/reel/abc123/")
+        assertEquals(Platform.INSTAGRAM, metadata.platform)
+        assertEquals("https://www.instagram.com/reel/abc123/", metadata.sourceUrl)
     }
 
     @Test

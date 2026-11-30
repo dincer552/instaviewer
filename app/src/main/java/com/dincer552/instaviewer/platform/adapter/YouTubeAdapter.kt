@@ -84,7 +84,7 @@ class YouTubeAdapter : PlatformAdapter {
         return ResolveResult.Success(metadata, qualities)
     }
 
-    private fun extractVideoId(url: String): String? {
+    internal fun extractVideoId(url: String): String? {
         val uri = runCatching { URI(url) }.getOrNull() ?: return null
         val host = uri.host?.lowercase() ?: return null
         val id = when {
