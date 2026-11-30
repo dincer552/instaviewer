@@ -211,7 +211,6 @@ class DownloadsFragment : Fragment() {
                         modifiedAt = date,
                         isMediaStore = true
                     ))
-                    DiagnosticsLog.add(context, "YOUTUBE_MEDIASTORE_ITEM", "name=$name; size=$size; mime=$mime")
                 }
             }
         } catch (error: Exception) {
