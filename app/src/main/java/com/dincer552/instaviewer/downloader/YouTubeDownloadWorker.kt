@@ -24,7 +24,7 @@ class YouTubeDownloadWorker(context: Context, params: WorkerParameters) : Corout
 
     override suspend fun doWork(): Result {
         val url = inputData.getString(KEY_URL) ?: return Result.failure()
-        val selector = inputData.getString(KEY_FORMAT) ?: "bestvideo*+bestaudio/best"
+        val selector = inputData.getString(KEY_FORMAT) ?: "bestvideo+bestaudio/best"
         val audioOnly = inputData.getBoolean(KEY_AUDIO_ONLY, false)
         val title = inputData.getString(KEY_TITLE).orEmpty()
         val preferences = applicationContext.getSharedPreferences("instaviewer_settings", Context.MODE_PRIVATE)
