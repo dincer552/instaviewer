@@ -10,15 +10,13 @@ import java.util.UUID
 import com.dincer552.instaviewer.util.DiagnosticsLog
 
 class DownloadManagerImpl(context: Context) {
-
     private val appContext = context.applicationContext
     private val workManager = WorkManager.getInstance(context)
 
     private fun contextForLog() = appContext
 
     fun enqueueDownload(url: String, fileName: String): UUID {
-        DiagnosticsLog.add(contextForLog(), "DOWNLOAD_WORK_ENQUEUE_START",
-            "url=${DiagnosticsLog.safeUrl(url)}; file=$fileName")
+        DiagnosticsLog.logUrlReceived(contextForLog(), url)
         val inputData = Data.Builder()
             .putString(DownloadWorker.KEY_URL, url)
             .putString(DownloadWorker.KEY_FILE_NAME, fileName)
@@ -35,7 +33,7 @@ class DownloadManagerImpl(context: Context) {
             .build()
 
         workManager.enqueue(request)
-        DiagnosticsLog.add(contextForLog(), "DOWNLOAD_WORK_ENQUEUED", "workId=${request.id}; file=$fileName")
+        DiagnosticsLog.logDownloadQueued(contextForLog(), request.id, url)
         return request.id
     }
 
@@ -52,10 +50,10 @@ class DownloadManagerImpl(context: Context) {
     fun getDownloadState(workId: UUID): androidx.work.WorkInfo.State? {
         return try {
             val state = workManager.getWorkInfoById(workId).get()?.state
-            DiagnosticsLog.add(appContext, "DOWNLOAD_WORK_STATE_READ", "workId=$workId; state=$state")
+            DiagnosticsLog.add(contextForLog(), "DOWNLOAD_WORK_STATE_READ", "workId=$workId; state=$state")
             state
         } catch (error: Exception) {
-            DiagnosticsLog.add(appContext, "DOWNLOAD_WORK_STATE_ERROR", "workId=$workId; durum okunamadı", error)
+            DiagnosticsLog.add(contextForLog(), "DOWNLOAD_WORK_STATE_ERROR", "workId=$workId; durum okunamadı", error)
             null
         }
     }

@@ -35,7 +35,10 @@ interface MediaContentDao {
             update(existing.copy(
                 platform = media.platform,
                 title = media.title,
-                timestamp = System.currentTimeMillis()
+                timestamp = System.currentTimeMillis(),
+                thumbnailUrl = media.thumbnailUrl ?: existing.thumbnailUrl,
+                duration = media.duration,
+                author = media.author ?: existing.author
             ))
         }
     }
@@ -60,4 +63,11 @@ interface MediaContentDao {
 
     @Query("UPDATE media_content SET isDownloaded = :isDownloaded, localPath = :path WHERE id = :id")
     suspend fun setDownloaded(id: Long, isDownloaded: Boolean, path: String? = null)
+
+    // New fields
+    @Query("UPDATE media_content SET sha256Hash = :sha256 WHERE id = :id")
+    suspend fun updateSha256(id: Long, sha256: String?)
+
+    @Query("UPDATE media_content SET localPath = :path, fileSize = :fileSize WHERE id = :id")
+    suspend fun updateLocalMedia(id: Long, path: String?, fileSize: Long)
 }

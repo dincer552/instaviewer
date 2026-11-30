@@ -712,17 +712,76 @@ class PlayerFragment : Fragment() {
                     .setNegativeButton("Kapat", null)
                     .show()
             }
-            "YouTube" -> AlertDialog.Builder(requireContext())
-                .setTitle("YouTube indirme seçenekleri")
-                .setMessage(
-                    "Bu uygulama YouTube bağlantılarını MP4 olarak çekmez. " +
-                    "Kendi yüklediğin videoları YouTube uygulamasında Profil > Videoların > Menü > Cihaza kaydet " +
-                    "veya YouTube Studio > İçerik > Menü > İndir yoluyla kaydedebilirsin. " +
-                    "Premium çevrimdışı indirmeleri yalnızca YouTube uygulamasında kullanılabilir."
-                )
-                .setPositiveButton("YouTube'da aç") { _, _ -> openInAppOrBrowser(url, "com.google.android.youtube") }
-                .setNeutralButton("Kendi videolarım (Studio)") { _, _ -> openInAppOrBrowser("https://studio.youtube.com/", "com.google.android.apps.youtube.creator") }
-                .setNegativeButton("Kapat", null).show()
+            "YouTube" -> {
+                val videoId = LinkValidator.youtubeVideoId(url)
+                val context = requireContext()
+                
+                // Fetch metadata to show video info
+                viewLifecycleOwner.lifecycleScope.launch {
+                    val metadata = withContext(Dispatchers.IO) {
+                        try {
+                            val oembedUrl = "https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=$videoId&format=json"
+                            val connection = java.net.URL(oembedUrl).openConnection() as java.net.HttpURLConnection
+                            connection.requestMethod = "GET"
+                            connection.connectTimeout = 10_000
+                            connection.readTimeout = 20_000
+                            connection.setRequestProperty("Accept", "application/json")
+                            connection.setRequestProperty("User-Agent", "InstaViewer-Android/1.0")
+                            
+                            if (connection.responseCode in 200..299) {
+                                val response = connection.inputStream.bufferedReader().use { it.readText() }
+                                val json = org.json.JSONObject(response)
+                                val title = json.optString("title", "").takeIf { it.isNotBlank() } ?: "YouTube Video"
+                                val author = json.optString("author_name", "").takeIf { it.isNotBlank() }
+                                val thumbnailUrl = json.optString("thumbnail_url", "").takeIf { it.isNotBlank() }
+                                com.dincer552.instaviewer.platform.adapter.VideoMetadata(
+                                    title = title,
+                                    author = author,
+                                    thumbnailUrl = thumbnailUrl,
+                                    durationSeconds = 0,
+                                    platform = com.dincer552.instaviewer.platform.adapter.Platform.YOUTUBE,
+                                    sourceUrl = url
+                                )
+                            } else {
+                                null
+                            }
+                        } catch (_: Exception) {
+                            null
+                        }
+                    }
+                    
+                    if (!isAdded) return@launch
+                    
+                    // Check if authorized download is available (currently not implemented without OAuth)
+                    val hasAuthorizedDownload = false // Requires YouTube Data API + OAuth
+                    
+                    val dialog = AlertDialog.Builder(context)
+                    val title = metadata?.title ?: "YouTube Video"
+                    val author = metadata?.author?.let { "Kanal: $it" } ?: ""
+                    val message = buildString {
+                        append("Video: $title\n")
+                        if (author.isNotBlank()) append("$author\n\n")
+                        if (hasAuthorizedDownload) {
+                            append("✅ Bu video için yetkili indirme mevcut.")
+                        } else {
+                            append("⚠ YouTube politikaları gereği bu uygulamadan doğrudan MP4 indirme desteklenmiyor.\n\n")
+                            append("İndirme seçenekleriniz:\n")
+                            append("• Kendi videolarınız: YouTube Studio > İçerik > Menü > İndir\n")
+                            append("• YouTube Premium: Uygulama içi çevrimdışı kaydetme\n")
+                            append("• Diğer videolar: Sahibinden izin almadan indirilemez")
+                        }
+                    }
+                    
+                    dialog.setTitle("YouTube indirme seçenekleri")
+                        .setMessage(message)
+                        .setPositiveButton("YouTube'da izle") { _, _ -> openInAppOrBrowser(url, "com.google.android.youtube") }
+                        .setNeutralButton("YouTube Studio (Kendi videolarım)") { _, _ -> 
+                            videoId?.let { openInAppOrBrowser("https://studio.youtube.com/video/$it/edit", "com.google.android.apps.youtube.creator") }
+                        }
+                        .setNegativeButton("Kapat", null)
+                        .show()
+                }
+            }
             "X / Twitter" -> AlertDialog.Builder(requireContext())
                 .setTitle("X video indirme seçenekleri")
                 .setMessage("X, uygun ücretli abonelere yalnızca gönderi sahibi indirmeye izin verdiyse belirli videolar için indirme seçeneği sunar. X uygulamasında gönderinin üç nokta menüsünden 'Videoyu indir' seçeneğini kontrol et. İzin kapalıysa LinkViewer indirmeyi zorlamaz.")

@@ -35,6 +35,6 @@ interface MediaRepository {
     suspend fun insertDownload(url: String, fileName: String): Long
     fun getDownloads(): Flow<List<DownloadItem>>
     suspend fun updateDownloadProgress(id: Long, progress: Int, downloaded: Long, speed: Long, status: String)
-    suspend fun markDownloadCompleted(id: Long, path: String?)
+    suspend fun markDownloadCompleted(id: Long, path: String?, sha256: String?, fileSize: Long)
     suspend fun clearAllDownloads()
 }

@@ -1,6 +1,5 @@
 package com.dincer552.instaviewer.util
 
-import android.Manifest
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -12,6 +11,7 @@ import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.locks.ReentrantLock
 
 /**
  * Central, opt-out diagnostic trail.
@@ -60,7 +60,7 @@ object DiagnosticsLog {
 
     fun permissionSnapshot(context: Context): String {
         val notifications = if (Build.VERSION.SDK_INT >= 33) {
-            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED
         } else true
         return "postNotificationsGranted=$notifications; sdk=${Build.VERSION.SDK_INT}"
     }
@@ -90,21 +90,87 @@ object DiagnosticsLog {
         writeLine(app, stage, message, error)
     }
 
+    // Required download lifecycle stages
+    fun logUrlReceived(context: Context, url: String) {
+        add(context, "URL_RECEIVED", "url=${safeUrl(url)}")
+    }
+
+    fun logPlatformDetected(context: Context, url: String, platform: String) {
+        add(context, "PLATFORM_DETECTED", "platform=$platform; url=${safeUrl(url)}")
+    }
+
+    fun logSourceResolved(context: Context, url: String, sourceUrl: String?) {
+        add(context, "SOURCE_RESOLVED", "sourceUrl=${safeUrl(sourceUrl ?: url)}; url=${safeUrl(url)}")
+    }
+
+    fun logMetadataExtracted(context: Context, title: String, durationSeconds: Long, thumbnailUrl: String?) {
+        add(context, "METADATA_EXTRACTED", "title=$title; durationSeconds=$durationSeconds; thumbnail=${safeUrl(thumbnailUrl ?: "")}")
+    }
+
+    fun logQualityOptionsLoaded(context: Context, options: List<String>) {
+        add(context, "QUALITY_OPTIONS_LOADED", "options=${options.joinToString(",")}")
+    }
+
+    fun logDownloadQueued(context: Context, taskId: String, url: String) {
+        add(context, "DOWNLOAD_QUEUED", "taskId=$taskId; url=${safeUrl(url)}")
+    }
+
+    fun logDownloadStarted(context: Context, taskId: String, url: String) {
+        add(context, "DOWNLOAD_STARTED", "taskId=$taskId; url=${safeUrl(url)}")
+    }
+
+    fun logDownloadProgress(context: Context, taskId: String, progress: Int, downloadedBytes: Long, totalBytes: Long) {
+        add(context, "DOWNLOAD_PROGRESS", "taskId=$taskId; progress=$progress; downloaded=$downloadedBytes; total=$totalBytes")
+    }
+
+    fun logDownloadRetry(context: Context, taskId: String, attempt: Int, error: String) {
+        add(context, "DOWNLOAD_RETRY", "taskId=$taskId; attempt=$attempt; error=$error")
+    }
+
+    fun logDownloadCompleted(context: Context, taskId: String, url: String, sha256: String? = null) {
+        add(context, "DOWNLOAD_COMPLETED", "taskId=$taskId; url=${safeUrl(url)}; sha256=${sha256?.take(16) ?: "none"}")
+    }
+
+    fun logDownloadFailed(context: Context, taskId: String, url: String, error: String, httpStatus: Int? = null) {
+        add(context, "DOWNLOAD_FAILED", "taskId=$taskId; url=${safeUrl(url)}; httpStatus=$httpStatus; error=$error")
+    }
+
+    // YouTube-specific lifecycle events
+    fun logYouTubeResolveStart(context: Context, videoId: String) {
+        add(context, "YOUTUBE_RESOLVE_START", "videoId=$videoId")
+    }
+
+    fun logYouTubeResolveSuccess(context: Context, videoId: String, authorizedDownload: Boolean) {
+        add(context, "YOUTUBE_RESOLVE_SUCCESS", "videoId=$videoId; authorizedDownload=$authorizedDownload")
+    }
+
+    fun logYouTubeResolveRejected(context: Context, videoId: String, reason: String) {
+        add(context, "YOUTUBE_RESOLVE_REJECTED", "videoId=$videoId; reason=$reason")
+    }
+
+    fun logYouTubeDownloadQueued(context: Context, taskId: String, videoId: String) {
+        add(context, "YOUTUBE_DOWNLOAD_QUEUED", "taskId=$taskId; videoId=$videoId")
+    }
+
+    fun logYouTubeDownloadError(context: Context, taskId: String, videoId: String, error: String) {
+        add(context, "YOUTUBE_DOWNLOAD_ERROR", "taskId=$taskId; videoId=$videoId; error=$error")
+    }
+
     private fun writeLine(context: Context, stage: String, message: String, error: Throwable?) {
         val timestamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US).format(Date())
         val safeStage = stage.replace(Regex("[^A-Za-z0-9_.-]"), "_").take(60)
         val detail = buildString {
             append(timestamp).append(" | ")
-                .append(Thread.currentThread().name).append(" | ")
-                .append(safeStage).append(" | ")
-                .append(redact(message).take(2500))
+            .append(Thread.currentThread().name).append(" | ")
+            .append(safeStage).append(" | ")
+            .append(redact(message).take(2500))
             if (error != null) {
                 append(" | ").append(error.javaClass.simpleName).append(": ")
-                    .append(redact(error.message ?: "no message").take(1000))
+                .append(redact(error.message ?: "no message").take(1000))
                 error.stackTrace.take(12).forEach { append("\n    at ").append(it.toString()) }
                 error.cause?.let {
                     append("\n    caused by ").append(it.javaClass.simpleName).append(": ")
-                        .append(redact(it.message ?: "").take(500))
+                    .append(redact(it.message ?: "").take(500))
                 }
             }
         }

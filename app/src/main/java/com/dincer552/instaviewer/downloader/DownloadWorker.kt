@@ -1,51 +1,80 @@
 package com.dincer552.instaviewer.downloader
 
-import android.app.DownloadManager
 import android.content.Context
-import android.net.Uri
-import android.os.Environment
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import com.dincer552.instaviewer.platform.adapter.PlatformDetector
+import com.dincer552.instaviewer.platform.adapter.PlatformRegistry
+import com.dincer552.instaviewer.platform.adapter.VideoSourceResolver
 import com.dincer552.instaviewer.util.DiagnosticsLog
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
-class DownloadWorker(
-    context: Context,
-    workerParameters: WorkerParameters
-) : CoroutineWorker(context, workerParameters) {
+class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+
+    private val appContext = applicationContext
+    private val resolver = VideoSourceResolver(PlatformDetector(PlatformRegistry.getAllAdapters()))
+    private val engine = DownloadEngine()
 
     override suspend fun doWork(): Result {
-        val url = inputData.getString(KEY_URL)
-        if (url.isNullOrBlank()) {
-            DiagnosticsLog.add(applicationContext, "DOWNLOAD_WORKER_INVALID_INPUT", "URL parametresi yok")
-            return Result.failure()
-        }
+        val url = inputData.getString(KEY_URL) ?: return Result.failure()
         val fileName = inputData.getString(KEY_FILE_NAME) ?: "download.mp4"
-        DiagnosticsLog.add(applicationContext, "DOWNLOAD_WORKER_START",
-            "workId=$id; url=${DiagnosticsLog.safeUrl(url)}; file=$fileName; attempt=$runAttemptCount; ${DiagnosticsLog.networkSnapshot(applicationContext)}")
+        val preferredQuality = inputData.getString(KEY_QUALITY) ?: "auto"
 
-        return try {
-            val request = DownloadManager.Request(Uri.parse(url))
-                .setTitle(fileName)
-                .setDescription("LinkViewer|url=" + Uri.encode(url))
-                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
-                .setAllowedOverMetered(true)
-                .setAllowedOverRoaming(false)
+        // Resolve metadata & qualities
+        val resolveResult = withContext(Dispatchers.IO) { resolver.resolve(url) }
+        val success = when (resolveResult) {
+            is com.dincer552.instaviewer.platform.adapter.ResolveResult.Success -> resolveResult
+            is com.dincer552.instaviewer.platform.adapter.ResolveResult.Error -> {
+                DiagnosticsLog.logDownloadFailed(appContext, id, url, "Resolution failed: ${resolveResult.message}", resolveResult.httpStatus)
+                return Result.failure()
+            }
+        }
+        val metadata = success.metadata
+        val qualities = success.qualities
 
-            val manager = applicationContext.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-            val downloadId = manager.enqueue(request)
-            DiagnosticsLog.add(applicationContext, "DOWNLOAD_WORKER_ENQUEUED",
-                "workId=$id; downloadId=$downloadId; file=$fileName")
+        // Pick quality (prefer exact match, else first)
+        val qualityOption = qualities.firstOrNull { it.id == preferredQuality }
+            ?: qualities.firstOrNull()
+            ?: com.dincer552.instaviewer.platform.adapter.QualityOption(
+                id = "default",
+                label = "Auto",
+                url = url
+            )
+
+        val task = DownloadTask(
+            id = id,
+            url = url,
+            fileName = fileName,
+            qualityOption = qualityOption,
+            platform = metadata.platform.name,
+            title = metadata.title,
+            thumbnailUrl = metadata.thumbnailUrl,
+            durationSeconds = metadata.durationSeconds
+        )
+
+        // Perform download in IO
+        val destinationDir = appContext.getExternalFilesDir(null)
+            ?: appContext.getFilesDir()
+        val result = withContext(Dispatchers.IO) {
+            engine.downloadBlocking(task, destinationDir)
+        }
+
+        return if (result.status == DownloadStatus.COMPLETED) {
+            DiagnosticsLog.logDownloadCompleted(appContext, result.id, url, result.sha256)
             Result.success()
-        } catch (error: Exception) {
-            DiagnosticsLog.add(applicationContext, "DOWNLOAD_WORKER_ERROR",
-                "WorkManager indirmesi DownloadManager kuyruğuna eklenemedi", error)
+        } else if (result.retryCount < 3) {
+            DiagnosticsLog.logDownloadRetry(appContext, result.id, result.retryCount, result.errorMessage ?: "unknown")
             Result.retry()
+        } else {
+            DiagnosticsLog.logDownloadFailed(appContext, result.id, url, result.errorMessage ?: "failed", result.httpStatus)
+            Result.failure()
         }
     }
 
     companion object {
         const val KEY_URL = "url"
         const val KEY_FILE_NAME = "file_name"
+        const val KEY_QUALITY = "quality"
     }
 }

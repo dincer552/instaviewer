@@ -65,9 +65,9 @@ class MediaRepositoryImpl(
             database.downloadDao().updateProgress(id, progress, downloaded, speed, status)
         }
 
-    override suspend fun markDownloadCompleted(id: Long, path: String?) =
+    override suspend fun markDownloadCompleted(id: Long, path: String?, sha256: String?, fileSize: Long) =
         withContext(ioDispatcher) {
-            database.downloadDao().markCompleted(id, path)
+            database.downloadDao().markCompleted(id, path, sha256, fileSize)
         }
 
     override suspend fun clearAllDownloads() =

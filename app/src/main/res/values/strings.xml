@@ -14,6 +14,7 @@
     <string name="main_open_button">Ac</string>
     <string name="main_paste_button">Yapistir</string>
     <string name="main_direct_download_button">Dogrudan video dosyasini indir</string>
+    <string name="main_analyze_button">Analiz Et</string>
     <string name="main_status_ready">Icerik acildi. Oynatma, platformun erisim kurallarina baglidir.</string>
 
     <string name="instagram">Instagram</string>
@@ -88,6 +89,7 @@
     <string name="download_history_title">Indirme Gecmisi</string>
     <string name="download_folder_select_title">Indirme Klasoru Sec</string>
     <string name="download_file_name_edit_title">Dosya Adi Duzenle</string>
+    <string name="quality_option_selected">Secildi</string>
 
     <string name="incognito_mode_title">Gizli Gecinme</string>
     <string name="incognito_mode_description">Gecmisi temizle, gizli modda gecin</string>
@@ -97,4 +99,5 @@
 
     <string name="about_title">Hakkinda LinkViewer</string>
     <string name="about_description">LinkViewer sosyal medya platformlarindan URL okuyan modern uygulama. Instagram, YouTube, X, TikTok, Reddit, Facebook, Threads, Vimeo ve Bluesky gibi cok platformu destekler.</string>
+    <string name="video_thumbnail">Video onizleme resimli</string>
 </resources>
