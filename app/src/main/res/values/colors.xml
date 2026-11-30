@@ -8,6 +8,7 @@
     <color name="colorOnSecondary">#1A237E</color>
     <color name="colorSurface">#12141A</color>
     <color name="colorSurfaceVariant">#21262C</color>
+    <color name="cardBackground">#252932</color>
     <color name="colorOnSurface">#E0E0E0</color>
     <color name="colorOnSurfaceVariant">#888888</color>
     <color name="colorBackground">#12141A</color>
