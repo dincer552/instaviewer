@@ -94,7 +94,7 @@ class DownloadsFragment : Fragment() {
     private data class DownloadRow(
         val id: Long, val title: String, val description: String, val status: Int,
         val reason: Int, val downloaded: Long, val total: Long, val localUri: Uri?, val modifiedAt: Long,
-        val sourceUrl: String? = null, val stopped: Boolean = false
+        val sourceUrl: String? = null, val stopped: Boolean = false, val isMediaStore: Boolean = false
     ) {
         val sizeForSort: Long get() = if (total > 0) total else downloaded
     }
@@ -138,6 +138,7 @@ class DownloadsFragment : Fragment() {
             Toast.makeText(context, "İndirme listesi okunamadı.", Toast.LENGTH_SHORT).show()
         }
 
+        addYtDlpMediaStoreRows(context, rows)
         rows.addAll(readStoppedDownloads())
         rows.forEach { row ->
             val percent = if (row.total > 0L) ((row.downloaded * 100L) / row.total).toInt().coerceIn(0, 100) else -1
@@ -167,6 +168,56 @@ class DownloadsFragment : Fragment() {
         sorted.forEach { list?.addView(createDownloadRow(it)) }
     }
 
+    private fun addYtDlpMediaStoreRows(context: Context, rows: MutableList<DownloadRow>) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        val collection = android.provider.MediaStore.Files.getContentUri("external")
+        val projection = arrayOf(
+            android.provider.MediaStore.MediaColumns._ID,
+            android.provider.MediaStore.MediaColumns.DISPLAY_NAME,
+            android.provider.MediaStore.MediaColumns.SIZE,
+            android.provider.MediaStore.MediaColumns.DATE_MODIFIED,
+            android.provider.MediaStore.MediaColumns.MIME_TYPE
+        )
+        val selection = "${android.provider.MediaStore.MediaColumns.RELATIVE_PATH}=? AND " +
+            "(${android.provider.MediaStore.MediaColumns.MIME_TYPE} LIKE 'video/%' OR " +
+            "${android.provider.MediaStore.MediaColumns.MIME_TYPE} LIKE 'audio/%')"
+        try {
+            context.contentResolver.query(
+                collection, projection, selection,
+                arrayOf(Environment.DIRECTORY_DOWNLOADS + "/InstaViewer/"),
+                "${android.provider.MediaStore.MediaColumns.DATE_MODIFIED} DESC"
+            )?.use { cursor ->
+                val idColumn = cursor.getColumnIndexOrThrow(android.provider.MediaStore.MediaColumns._ID)
+                val nameColumn = cursor.getColumnIndexOrThrow(android.provider.MediaStore.MediaColumns.DISPLAY_NAME)
+                val sizeColumn = cursor.getColumnIndexOrThrow(android.provider.MediaStore.MediaColumns.SIZE)
+                val dateColumn = cursor.getColumnIndexOrThrow(android.provider.MediaStore.MediaColumns.DATE_MODIFIED)
+                val mimeColumn = cursor.getColumnIndexOrThrow(android.provider.MediaStore.MediaColumns.MIME_TYPE)
+                while (cursor.moveToNext()) {
+                    val mediaId = cursor.getLong(idColumn)
+                    val name = cursor.getString(nameColumn).orEmpty()
+                    val size = cursor.getLong(sizeColumn)
+                    val date = cursor.getLong(dateColumn) * 1000L
+                    val mime = cursor.getString(mimeColumn).orEmpty()
+                    val uri = android.content.ContentUris.withAppendedId(collection, mediaId)
+                    rows.add(DownloadRow(
+                        id = -mediaId - 1L,
+                        title = name,
+                        description = "LinkViewer · YouTube",
+                        status = DownloadManager.STATUS_SUCCESSFUL,
+                        reason = 0,
+                        downloaded = size,
+                        total = size,
+                        localUri = uri,
+                        modifiedAt = date,
+                        isMediaStore = true
+                    ))
+                    DiagnosticsLog.add(context, "YOUTUBE_MEDIASTORE_ITEM", "name=$name; size=$size; mime=$mime")
+                }
+            }
+        } catch (error: Exception) {
+            DiagnosticsLog.add(context, "YOUTUBE_MEDIASTORE_QUERY_ERROR", "yt-dlp dosyaları MediaStore üzerinden okunamadı", error)
+        }
+    }
     private fun createDownloadRow(row: DownloadRow): View {
         val context = requireContext()
         val card = LinearLayout(context).apply {
@@ -328,7 +379,7 @@ class DownloadsFragment : Fragment() {
         val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
         try {
             DiagnosticsLog.add(context, "DOWNLOAD_OPEN_REQUEST", "id=${row.id}; title=${row.title}")
-            val uri = manager.getUriForDownloadedFile(row.id) ?: row.localUri
+            val uri = if (row.isMediaStore) row.localUri else manager.getUriForDownloadedFile(row.id) ?: row.localUri
             if (uri == null) {
                 DiagnosticsLog.add(context, "DOWNLOAD_OPEN_MISSING_URI", "İndirilen dosya URI'si bulunamadı; id=${row.id}")
                 Toast.makeText(context, "Dosya konumu bulunamadı.", Toast.LENGTH_SHORT).show()
@@ -503,11 +554,19 @@ class DownloadsFragment : Fragment() {
                         Toast.makeText(requireContext(), "Durdurulmuş kayıt silindi.", Toast.LENGTH_SHORT).show()
                         return@setPositiveButton
                     }
-                    val manager = requireContext().getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-                    val removed = manager.remove(row.id)
-                    DiagnosticsLog.add(requireContext(), "DOWNLOAD_REMOVED", "id=" + row.id + "; title=" + row.title + "; removed=" + removed)
-                    refreshDownloads()
-                    Toast.makeText(requireContext(), if (removed > 0) "İndirme silindi." else "İndirme kaydı kaldırılamadı.", Toast.LENGTH_SHORT).show()
+                    if (row.isMediaStore) {
+                        val uri = row.localUri ?: throw IllegalStateException("MediaStore URI bulunamadı")
+                        val removed = requireContext().contentResolver.delete(uri, null, null)
+                        DiagnosticsLog.add(requireContext(), "DOWNLOAD_REMOVED", "mediaStoreUri=$uri; title=${row.title}; removed=$removed")
+                        refreshDownloads()
+                        Toast.makeText(requireContext(), if (removed > 0) "İndirme silindi." else "Dosya silinemedi.", Toast.LENGTH_SHORT).show()
+                    } else {
+                        val manager = requireContext().getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+                        val removed = manager.remove(row.id)
+                        DiagnosticsLog.add(requireContext(), "DOWNLOAD_REMOVED", "id=" + row.id + "; title=" + row.title + "; removed=" + removed)
+                        refreshDownloads()
+                        Toast.makeText(requireContext(), if (removed > 0) "İndirme silindi." else "İndirme kaydı kaldırılamadı.", Toast.LENGTH_SHORT).show()
+                    }
                 } catch (e: Exception) {
                     DiagnosticsLog.add(requireContext(), "DOWNLOAD_REMOVE_ERROR", "İndirme silinemedi", e)
                     Toast.makeText(requireContext(), "İndirme silinemedi.", Toast.LENGTH_SHORT).show()
