@@ -40,6 +40,7 @@ class HomeFragment : Fragment() {
     private var durationText: TextView? = null
     private var qualityContainer: LinearLayout? = null
     private var progressBar: ProgressBar? = null
+    private var selectedDurationSeconds: Long = 0L
 
     private val detector = PlatformDetector(PlatformRegistry.getAllAdapters())
     private val resolver = VideoSourceResolver(detector)
@@ -122,6 +123,7 @@ class HomeFragment : Fragment() {
         previewContainer?.visibility = View.VISIBLE
         
         titleText?.text = metadata.title.ifBlank { "Video" }
+        selectedDurationSeconds = metadata.durationSeconds.coerceAtLeast(0L)
         platformText?.text = "Platform: ${metadata.platform.name.replace("_", " ")}"
         durationText?.text = if (metadata.durationSeconds > 0) {
             val min = metadata.durationSeconds / 60
@@ -251,7 +253,8 @@ class HomeFragment : Fragment() {
                 putString("download_file_name", quality.id)
                 putString("download_title", titleText?.text.toString() ?: "Video")
                 putString("download_platform", platformText?.text.toString() ?: "Unknown")
-                putLong("download_duration", durationText?.text.toString()?.substringAfter(":")?.trim()?.toLong() ?: 0)
+                // Use the numeric metadata value; UI text may be "Bilinmiyor" or mm:ss.
+                putLong("download_duration", selectedDurationSeconds)
             }
             
             try {
