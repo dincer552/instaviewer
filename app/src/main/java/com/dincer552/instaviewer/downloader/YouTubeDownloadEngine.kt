@@ -40,7 +40,7 @@ object YouTubeDownloadEngine {
             .sortedDescending()
             .take(8)
 
-        val choices = mutableListOf(Choice("En iyi kalite", "bestvideo*+bestaudio/best"))
+        val choices = mutableListOf(Choice("En iyi kalite", "bestvideo+bestaudio/best"))
         heights.forEach { height ->
             choices.add(Choice("$height p", "bestvideo[height<=$height]+bestaudio/best[height<=$height]/best[height<=$height]/best"))
         }
