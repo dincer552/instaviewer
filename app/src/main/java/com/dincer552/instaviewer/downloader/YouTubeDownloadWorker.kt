@@ -11,6 +11,7 @@ import androidx.core.app.NotificationCompat
 import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
+import androidx.work.WorkManager
 import com.dincer552.instaviewer.util.DiagnosticsLog
 import com.yausername.youtubedl_android.YoutubeDL
 import kotlinx.coroutines.Dispatchers
@@ -93,8 +94,8 @@ class YouTubeDownloadWorker(context: Context, params: WorkerParameters) : Corout
         }
     }
 
-    private fun buildNotification(text: String, progress: Int, ongoing: Boolean): Notification =
-        NotificationCompat.Builder(applicationContext, CHANNEL_ID)
+    private fun buildNotification(text: String, progress: Int, ongoing: Boolean): Notification {
+        val builder = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
             .setSmallIcon(if (ongoing) android.R.drawable.stat_sys_download else android.R.drawable.stat_sys_download_done)
             .setContentTitle("InstaViewer · YouTube")
             .setContentText(text)
@@ -102,7 +103,15 @@ class YouTubeDownloadWorker(context: Context, params: WorkerParameters) : Corout
             .setOngoing(ongoing)
             .setProgress(100, progress, false)
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
-            .build()
+        if (ongoing) {
+            builder.addAction(
+                android.R.drawable.ic_menu_close_clear_cancel,
+                "İptal",
+                WorkManager.getInstance(applicationContext).createCancelPendingIntent(id)
+            )
+        }
+        return builder.build()
+    }
 
     private fun createForegroundInfo(text: String, progress: Int): ForegroundInfo {
         val notification = buildNotification(text, progress, true)
