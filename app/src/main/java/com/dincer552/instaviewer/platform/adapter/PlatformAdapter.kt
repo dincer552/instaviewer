@@ -37,7 +37,7 @@ data class VideoMetadata(
 )
 
 /**
- * A downloadable quality option for a video.
+ * A downloadable media source or an explicit external action (for example, opening an official page).
  */
 data class QualityOption(
     val id: String,
@@ -49,7 +49,8 @@ data class QualityOption(
     val fileSize: Long? = null,
     val width: Int? = null,
     val height: Int? = null,
-    val bitrate: Int? = null
+    val bitrate: Int? = null,
+    val isExternalAction: Boolean = false
 )
 
 /**

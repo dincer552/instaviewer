@@ -67,7 +67,8 @@ class YouTubeAdapter : PlatformAdapter {
                 url = "https://www.youtube.com/watch?v=$videoId",
                 mimeType = "text/plain",
                 hasAudio = false,
-                hasVideo = false
+                hasVideo = false,
+                isExternalAction = true
             ))
             qualities.add(QualityOption(
                 id = "youtube_studio",
@@ -75,7 +76,8 @@ class YouTubeAdapter : PlatformAdapter {
                 url = "https://studio.youtube.com/video/$videoId/edit",
                 mimeType = "text/plain",
                 hasAudio = false,
-                hasVideo = false
+                hasVideo = false,
+                isExternalAction = true
             ))
         }
 

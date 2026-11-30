@@ -158,6 +158,7 @@ class HomeFragment : Fragment() {
             val optionView = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = android.view.Gravity.CENTER_VERTICAL
+                tag = quality.id
                 setPadding(16.dp(), 12.dp(), 16.dp(), 12.dp())
                 setBackgroundResource(R.drawable.quality_option_background)
                 layoutParams = LinearLayout.LayoutParams(
@@ -179,7 +180,9 @@ class HomeFragment : Fragment() {
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             })
 
-            val infoText = buildString {
+            val infoText = if (quality.isExternalAction) {
+                "Resmî YouTube bağlantısı · bu uygulamada indirme yapılmaz"
+            } else buildString {
                 append("${quality.mimeType}")
                 quality.width?.let { append(" • ${it}x${quality.height}") }
                 quality.bitrate?.let { append(" • ${it/1000} kbps") }
@@ -209,7 +212,7 @@ class HomeFragment : Fragment() {
             )
         }
         downloadButton?.isEnabled = true
-        downloadButton?.text = "İndir: ${quality.label}"
+        downloadButton?.text = if (quality.isExternalAction) "Aç: ${quality.label}" else "İndir: ${quality.label}"
     }
 
     private fun startDownload() {
@@ -217,6 +220,25 @@ class HomeFragment : Fragment() {
         val url = LinkValidator.extractUrl(input) ?: input
         
         selectedQuality?.let { quality ->
+            if (quality.isExternalAction) {
+                val target = android.net.Uri.parse(quality.url)
+                if (target.scheme != "https" || target.host.isNullOrBlank()) {
+                    showStatus("Geçersiz resmî bağlantı")
+                    return@let
+                }
+                try {
+                    DiagnosticsLog.add(requireContext(), "HOME_EXTERNAL_ACTION_OPEN",
+                        "Resmî bağlantı açılıyor: ${DiagnosticsLog.safeUrl(quality.url)}")
+                    startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, target))
+                } catch (e: Exception) {
+                    DiagnosticsLog.add(requireContext(), "HOME_EXTERNAL_ACTION_ERROR",
+                        "Resmî bağlantı açılamadı", e)
+                    showStatus("Bağlantı açılamadı. YouTube uygulamasını veya tarayıcıyı kontrol edin.")
+                    Toast.makeText(requireContext(), "Bağlantı açılamadı", Toast.LENGTH_SHORT).show()
+                }
+                return@let
+            }
+
             DiagnosticsLog.logDownloadQueued(requireContext(), "download_${System.currentTimeMillis()}", url)
             
             // Navigate to player fragment with download parameters
