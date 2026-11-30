@@ -87,49 +87,63 @@ class DirectMediaAdapter : PlatformAdapter {
     override val platform: Platform = Platform.DIRECT_MEDIA
     override val supportedHosts: List<String> = emptyList()
 
+    private fun parseHttpUri(url: String): java.net.URI? {
+        val uri = runCatching { java.net.URI(url) }.getOrNull() ?: return null
+        val scheme = uri.scheme?.lowercase()
+        if (scheme != "http" && scheme != "https") return null
+        if (uri.host.isNullOrBlank()) return null
+        return uri
+    }
+
+    private fun isSupportedMediaPath(path: String): Boolean {
+        val lower = path.lowercase()
+        return listOf(".mp4", ".webm", ".m3u8", ".mov", ".m4v").any { lower.endsWith(it) }
+    }
+
     override fun canHandle(url: String): Boolean {
-        val lower = url.lowercase()
-        return lower.endsWith(".mp4") || lower.endsWith(".webm") ||
-            lower.endsWith(".m3u8") || lower.endsWith(".mov") || lower.endsWith(".m4v")
+        val uri = parseHttpUri(url) ?: return false
+        return isSupportedMediaPath(uri.path.orEmpty())
     }
 
     override fun resolve(url: String): ResolveResult {
-        try {
-            val uri = java.net.URI(url)
-            val path = uri.rawPath.orEmpty()
-            val fileName = path.substringAfterLast('/').takeIf { it.isNotBlank() } ?: "media"
-            val metadata = VideoMetadata(
-                title = fileName,
-                thumbnailUrl = null,
-                durationSeconds = 0,
-                author = null,
-                platform = Platform.DIRECT_MEDIA,
-                sourceUrl = url
-            )
-            val qualities = listOf(
-                QualityOption(
-                    id = "direct",
-                    label = "Orijinal Kalite",
-                    url = url,
-                    mimeType = when {
-                        path.endsWith(".mp4", ignoreCase = true) -> "video/mp4"
-                        path.endsWith(".webm", ignoreCase = true) -> "video/webm"
-                        path.endsWith(".m3u8", ignoreCase = true) -> "application/vnd.apple.mpegurl"
-                        path.endsWith(".mov", ignoreCase = true) -> "video/quicktime"
-                        path.endsWith(".m4v", ignoreCase = true) -> "video/mp4"
-                        else -> "video/mp4"
-                    }
-                )
-            )
-            return ResolveResult.Success(metadata, qualities)
-        } catch (e: Exception) {
-            return ResolveResult.Error("Geçersiz medya bağlantısı: ${e.message}", cause = e)
+        val uri = parseHttpUri(url)
+            ?: return ResolveResult.Error("Geçersiz medya bağlantısı: HTTP veya HTTPS URL gerekli")
+        val path = uri.path.orEmpty()
+        if (!isSupportedMediaPath(path)) {
+            return ResolveResult.Error("Desteklenmeyen medya dosyası")
         }
+
+        val fileName = path.substringAfterLast('/').takeIf { it.isNotBlank() } ?: "media"
+        val mimeType = when {
+            path.endsWith(".mp4", ignoreCase = true) -> "video/mp4"
+            path.endsWith(".webm", ignoreCase = true) -> "video/webm"
+            path.endsWith(".m3u8", ignoreCase = true) -> "application/vnd.apple.mpegurl"
+            path.endsWith(".mov", ignoreCase = true) -> "video/quicktime"
+            path.endsWith(".m4v", ignoreCase = true) -> "video/mp4"
+            else -> "application/octet-stream"
+        }
+        val metadata = VideoMetadata(
+            title = fileName,
+            thumbnailUrl = null,
+            durationSeconds = 0,
+            author = null,
+            platform = Platform.DIRECT_MEDIA,
+            sourceUrl = url
+        )
+        return ResolveResult.Success(
+            metadata,
+            listOf(QualityOption(
+                id = "direct",
+                label = "Orijinal Kalite",
+                url = url,
+                mimeType = mimeType
+            ))
+        )
     }
 
     override fun extractMetadata(url: String): VideoMetadata {
-        val uri = java.net.URI(url)
-        val path = uri.rawPath.orEmpty()
+        val uri = parseHttpUri(url)
+        val path = uri?.path.orEmpty()
         val fileName = path.substringAfterLast('/').takeIf { it.isNotBlank() } ?: "media"
         return VideoMetadata(
             title = fileName,
