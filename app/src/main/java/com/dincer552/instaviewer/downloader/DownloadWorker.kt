@@ -64,7 +64,7 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
             DiagnosticsLog.logDownloadCompleted(appContext, result.id.toString(), url, result.sha256)
             Result.success()
         } else if (result.retryCount < 3) {
-            DiagnosticsLog.logDownloadRetry(appContext, result.id, result.retryCount, result.errorMessage ?: "unknown")
+            DiagnosticsLog.logDownloadRetry(appContext, result.id.toString(), result.retryCount, result.errorMessage ?: "unknown")
             Result.retry()
         } else {
             DiagnosticsLog.logDownloadFailed(appContext, result.id, url, result.errorMessage ?: "failed", result.httpStatus)
