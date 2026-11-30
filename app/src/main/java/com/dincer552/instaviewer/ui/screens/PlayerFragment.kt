@@ -712,76 +712,7 @@ class PlayerFragment : Fragment() {
                     .setNegativeButton("Kapat", null)
                     .show()
             }
-            "YouTube" -> {
-                val videoId = LinkValidator.youtubeVideoId(url)
-                val context = requireContext()
-                
-                // Fetch metadata to show video info
-                viewLifecycleOwner.lifecycleScope.launch {
-                    val metadata = withContext(Dispatchers.IO) {
-                        try {
-                            val oembedUrl = "https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=$videoId&format=json"
-                            val connection = java.net.URL(oembedUrl).openConnection() as java.net.HttpURLConnection
-                            connection.requestMethod = "GET"
-                            connection.connectTimeout = 10_000
-                            connection.readTimeout = 20_000
-                            connection.setRequestProperty("Accept", "application/json")
-                            connection.setRequestProperty("User-Agent", "InstaViewer-Android/1.0")
-                            
-                            if (connection.responseCode in 200..299) {
-                                val response = connection.inputStream.bufferedReader().use { it.readText() }
-                                val json = org.json.JSONObject(response)
-                                val title = json.optString("title", "").takeIf { it.isNotBlank() } ?: "YouTube Video"
-                                val author = json.optString("author_name", "").takeIf { it.isNotBlank() }
-                                val thumbnailUrl = json.optString("thumbnail_url", "").takeIf { it.isNotBlank() }
-                                com.dincer552.instaviewer.platform.adapter.VideoMetadata(
-                                    title = title,
-                                    author = author,
-                                    thumbnailUrl = thumbnailUrl,
-                                    durationSeconds = 0,
-                                    platform = com.dincer552.instaviewer.platform.adapter.Platform.YOUTUBE,
-                                    sourceUrl = url
-                                )
-                            } else {
-                                null
-                            }
-                        } catch (_: Exception) {
-                            null
-                        }
-                    }
-                    
-                    if (!isAdded) return@launch
-                    
-                    // Check if authorized download is available (currently not implemented without OAuth)
-                    val hasAuthorizedDownload = false // Requires YouTube Data API + OAuth
-                    
-                    val dialog = AlertDialog.Builder(context)
-                    val title = metadata?.title ?: "YouTube Video"
-                    val author = metadata?.author?.let { "Kanal: $it" } ?: ""
-                    val message = buildString {
-                        append("Video: $title\n")
-                        if (author.isNotBlank()) append("$author\n\n")
-                        if (hasAuthorizedDownload) {
-                            append("✅ Bu video için yetkili indirme mevcut.")
-                        } else {
-                            append("⚠ YouTube politikaları gereği bu uygulamadan doğrudan MP4 indirme desteklenmiyor.\n\n")
-                            append("İndirme seçenekleriniz:\n")
-                            append("• Kendi videolarınız: YouTube Studio > İçerik > Menü > İndir\n")
-                            append("• YouTube Premium: Uygulama içi çevrimdışı kaydetme\n")
-                            append("• Diğer videolar: Sahibinden izin almadan indirilemez")
-                        }
-                    }
-                    
-                    dialog.setTitle("YouTube indirme seçenekleri")
-                        .setMessage(message)
-                        .setPositiveButton("YouTube'da izle") { _, _ -> openInAppOrBrowser(url, "com.google.android.youtube") }
-                        .setNeutralButton("YouTube Studio (Kendi videolarım)") { _, _ -> 
-                            videoId?.let { openInAppOrBrowser("https://studio.youtube.com/video/$it/edit", "com.google.android.apps.youtube.creator") }
-                        }
-                        .setNegativeButton("Kapat", null)
-                        .show()
-                }
-            }
+            "YouTube" -> showYouTubeDownloadOptions(url)
             "X / Twitter" -> AlertDialog.Builder(requireContext())
                 .setTitle("X video indirme seçenekleri")
                 .setMessage("X, uygun ücretli abonelere yalnızca gönderi sahibi indirmeye izin verdiyse belirli videolar için indirme seçeneği sunar. X uygulamasında gönderinin üç nokta menüsünden 'Videoyu indir' seçeneğini kontrol et. İzin kapalıysa LinkViewer indirmeyi zorlamaz.")
@@ -792,6 +723,81 @@ class PlayerFragment : Fragment() {
         }
     }
 
+    private fun showYouTubeDownloadOptions(url: String) {
+        val appContext = requireContext().applicationContext
+        showStatus("YouTube formatları yt-dlp ile analiz ediliyor…")
+        DiagnosticsLog.add(appContext, "YOUTUBE_FORMATS_REQUEST", "yt-dlp inspect başladı; " + DiagnosticsLog.safeUrl(url))
+        viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                val video = com.dincer552.instaviewer.downloader.YouTubeDownloadEngine.inspect(appContext, url)
+                if (!isAdded) return@launch
+                val details = buildString {
+                    append(video.title)
+                    video.uploader?.let { append("\nKanal: ").append(it) }
+                    if (video.durationSeconds > 0) {
+                        val minutes = video.durationSeconds / 60
+                        val seconds = video.durationSeconds % 60
+                        append("\nSüre: ").append(String.format(java.util.Locale.ROOT, "%d:%02d", minutes, seconds))
+                    }
+                    append("\n\nİndirme kalitesini seç:")
+                }
+                AlertDialog.Builder(requireContext())
+                    .setTitle("YouTube indirme")
+                    .setMessage(details)
+                    .setItems(video.choices.map { it.label }.toTypedArray()) { _, selected ->
+                        enqueueYouTubeDownload(url, video.title, video.choices[selected])
+                    }
+                    .setNegativeButton("Kapat", null)
+                    .show()
+                DiagnosticsLog.add(appContext, "YOUTUBE_FORMATS_READY",
+                    "titleFound=${video.title.isNotBlank()}; formats=${video.choices.size}; uploaderFound=${video.uploader != null}")
+            } catch (error: Exception) {
+                DiagnosticsLog.add(appContext, "YOUTUBE_FORMATS_FAILED", "yt-dlp format analizi başarısız", error)
+                if (isAdded) {
+                    showStatus("YouTube formatları alınamadı: ${error.message?.take(180) ?: "bilinmeyen hata"}")
+                    AlertDialog.Builder(requireContext())
+                        .setTitle("YouTube analizi başarısız")
+                        .setMessage(error.message ?: "yt-dlp video bilgilerini alamadı.")
+                        .setPositiveButton("YouTube’da aç") { _, _ -> openInAppOrBrowser(url, "com.google.android.youtube") }
+                        .setNegativeButton("Kapat", null)
+                        .show()
+                }
+            }
+        }
+    }
+
+    private fun enqueueYouTubeDownload(
+        url: String,
+        title: String,
+        choice: com.dincer552.instaviewer.downloader.YouTubeDownloadEngine.Choice
+    ) {
+        val context = requireContext()
+        val prefs = context.getSharedPreferences("instaviewer_settings", Context.MODE_PRIVATE)
+        val wifiOnly = prefs.getBoolean("wifi_only", false)
+        val constraints = Constraints.Builder()
+            .setRequiredNetworkType(if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED)
+            .build()
+        val request = OneTimeWorkRequestBuilder<com.dincer552.instaviewer.downloader.YouTubeDownloadWorker>()
+            .setInputData(workDataOf(
+                com.dincer552.instaviewer.downloader.YouTubeDownloadWorker.KEY_URL to url,
+                com.dincer552.instaviewer.downloader.YouTubeDownloadWorker.KEY_FORMAT to choice.formatSelector,
+                com.dincer552.instaviewer.downloader.YouTubeDownloadWorker.KEY_AUDIO_ONLY to choice.audioOnly,
+                com.dincer552.instaviewer.downloader.YouTubeDownloadWorker.KEY_TITLE to title
+            ))
+            .setConstraints(constraints)
+            .addTag("youtube-download")
+            .build()
+        try {
+            val uniqueName = "youtube-download-${LinkValidator.youtubeVideoId(url) ?: request.id}-${System.currentTimeMillis()}"
+            WorkManager.getInstance(context).enqueueUniqueWork(uniqueName, ExistingWorkPolicy.KEEP, request)
+            DiagnosticsLog.add(context, "YOUTUBE_DOWNLOAD_QUEUED",
+                "workId=${request.id}; choice=${choice.label}; wifiOnly=$wifiOnly; title=${title.take(120)}")
+            Toast.makeText(context, "YouTube indirmesi kuyruğa alındı. Bildirimden takip edebilirsin.", Toast.LENGTH_LONG).show()
+        } catch (error: Exception) {
+            DiagnosticsLog.add(context, "YOUTUBE_DOWNLOAD_QUEUE_ERROR", "WorkManager kuyruğuna eklenemedi", error)
+            Toast.makeText(context, "YouTube indirmesi başlatılamadı.", Toast.LENGTH_LONG).show()
+        }
+    }
     private fun downloadInstagramVideo(permalink: String) {
         val context = requireContext().applicationContext
         val downloadPrefs = requireContext().getSharedPreferences("instaviewer_settings", Context.MODE_PRIVATE)
