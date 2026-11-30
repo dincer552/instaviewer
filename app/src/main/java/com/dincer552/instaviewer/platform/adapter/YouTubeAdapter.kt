@@ -10,12 +10,12 @@ import org.json.JSONObject
 import kotlin.runCatching
 
 /**
- * YouTube adapter.
+ * Synchronous platform adapter for YouTube link recognition and public metadata.
  *
- * YouTube's developer policies prohibit extracting or downloading audiovisual
- * content without written approval, so this adapter resolves metadata and
- * presents the official playback/download route rather than scraping streams.
- * Playback itself is handled by the app's IFrame player.
+ * The interactive download flow is intentionally handled by the separate
+ * YouTubeDownloadEngine/YouTubeDownloadWorker pipeline, which runs yt-dlp
+ * asynchronously and does not block this adapter's synchronous contract.
+ * Playback remains on the official YouTube IFrame player.
  */
 class YouTubeAdapter : PlatformAdapter {
     override val platform: Platform = Platform.YOUTUBE
