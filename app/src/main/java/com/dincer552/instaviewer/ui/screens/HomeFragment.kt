@@ -32,7 +32,7 @@ class HomeFragment : Fragment() {
     private var pasteButton: Button? = null
     private var downloadButton: Button? = null
     private var statusText: TextView? = null
-    private var previewContainer: LinearLayout? = null
+    private var previewContainer: View? = null
     private var thumbnailView: ImageView? = null
     private var titleText: TextView? = null
     private var platformText: TextView? = null
