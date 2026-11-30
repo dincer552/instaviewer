@@ -49,6 +49,7 @@ class SettingsFragment : Fragment() {
         section("GENEL")
         toggle("İndirme bildirimleri", "download_notifications", true, "İndirme tamamlandığında Android bildirimi göster.")
         diagnosticsSection()
+        licenseSection()
         row("Ayarları sıfırla", "Tüm tercihler varsayılan değerlere döner.") {
             androidx.appcompat.app.AlertDialog.Builder(requireContext())
                 .setTitle("Ayarları sıfırlansın mı?")
@@ -82,6 +83,7 @@ class SettingsFragment : Fragment() {
         section("GENEL")
         toggle("İndirme bildirimleri", "download_notifications", true, "İndirme tamamlandığında bildirim göster.")
         diagnosticsSection()
+        licenseSection()
         row("Ayarları sıfırla", "Tercihleri varsayılana döndür.") {
             prefs.edit().clear().apply()
             DiagnosticsLog.add(requireContext(), "SETTINGS_RESET", "Tüm uygulama tercihleri varsayılan değerlere döndürüldü")
@@ -147,6 +149,36 @@ class SettingsFragment : Fragment() {
         content?.addView(card)
     }
 
+    private fun licenseSection() {
+        section("LİSANSLAR")
+        row("GPL-3.0 lisansı", "Açık kaynak lisansının tam metnini ve garanti bildirimini görüntüle.") {
+            val text = runCatching {
+                requireContext().assets.open("licenses/GPL-3.0.txt").bufferedReader().use { it.readText() }
+            }.getOrElse { "GPL-3.0 lisans metni okunamadı: ${it.message}" }
+            val licenseText = TextView(requireContext()).apply {
+                this.text = "InstaViewer GPL-3.0-only lisansı altında dağıtılır. Bu yazılım herhangi bir garanti olmaksızın sunulur. Lisans koşulları ve haklarınız aşağıdadır.\n\n" + text
+                textSize = 11f
+                setTextColor(Color.WHITE)
+                setTextIsSelectable(true)
+                setPadding(14.dp(), 12.dp(), 14.dp(), 12.dp())
+            }
+            val scroll = ScrollView(requireContext()).apply { addView(licenseText) }
+            androidx.appcompat.app.AlertDialog.Builder(requireContext())
+                .setTitle("GNU GPL v3.0")
+                .setView(scroll)
+                .setPositiveButton("Kapat", null)
+                .show()
+            DiagnosticsLog.add(requireContext(), "GPL_LICENSE_VIEWED", "GPL-3.0 tam lisans metni görüntülendi")
+        }
+        row("Üçüncü taraf bileşenler", "yt-dlp, youtubedl-android ve FFmpeg lisans ve kaynak bilgileri.") {
+            val message = "yt-dlp Android wrapper 0.18.1 ve FFmpeg runtime\nGPL-3.0\n\nKaynak: https://github.com/yausername/youtubedl-android\nYTDLnis referansı: https://github.com/deniscerri/ytdlnis\n\nTam bildirimler: GitHub deposundaki THIRD_PARTY_NOTICES.md"
+            androidx.appcompat.app.AlertDialog.Builder(requireContext())
+                .setTitle("Açık kaynak bileşenleri")
+                .setMessage(message)
+                .setPositiveButton("Kapat", null)
+                .show()
+        }
+    }
     private fun diagnosticsSection() {
         section("SİSTEM TANILAMA")
         val context = requireContext()
