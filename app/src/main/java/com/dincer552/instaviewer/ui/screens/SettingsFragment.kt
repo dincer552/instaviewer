@@ -16,6 +16,8 @@ import android.widget.Toast
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import com.dincer552.instaviewer.R
 import androidx.fragment.app.Fragment
 import com.dincer552.instaviewer.util.DiagnosticsLog
@@ -50,6 +52,20 @@ class SettingsFragment : Fragment() {
         toggle("Oynatma kontrollerini göster", "show_controls", true, "Video kontrollerini görünür tut.")
         section("GENEL")
         toggle("İndirme bildirimleri", "download_notifications", true, "İndirme tamamlandığında Android bildirimi göster.")
+        row("yt-dlp sürümünü güncelle", "YouTube indirme motorunun kararlı sürümünü denetle ve güncelle.") {
+            val appContext = requireContext()
+            Toast.makeText(appContext, "yt-dlp güncelleniyor…", Toast.LENGTH_SHORT).show()
+            viewLifecycleOwner.lifecycleScope.launch {
+                runCatching {
+                    com.dincer552.instaviewer.downloader.YouTubeDownloadEngine.updateNow(appContext)
+                }.onSuccess { result ->
+                    if (isAdded) Toast.makeText(appContext, result, Toast.LENGTH_LONG).show()
+                }.onFailure { error ->
+                    DiagnosticsLog.add(appContext, "YOUTUBE_YTDLP_MANUAL_UPDATE_FAILED", "Manuel güncelleme başarısız", error)
+                    if (isAdded) Toast.makeText(appContext, "Güncelleme başarısız: ${error.message ?: "bilinmeyen hata"}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
         diagnosticsSection()
         licenseSection()
         row("Ayarları sıfırla", "Tüm tercihler varsayılan değerlere döner.") {
