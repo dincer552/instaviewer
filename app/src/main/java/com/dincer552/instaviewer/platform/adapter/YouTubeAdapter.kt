@@ -31,57 +31,27 @@ class YouTubeAdapter : PlatformAdapter {
     }
 
     override fun resolve(url: String): ResolveResult {
-        val videoId = extractVideoId(url) ?: return ResolveResult.Error("Geçersiz YouTube bağlantısı")
-        
-        // Log resolve start
-        DiagnosticsLog.add(null, "YOUTUBE_RESOLVE_START", "videoId=$videoId")
-        
-        // Fetch rich metadata via oEmbed (synchronous for adapter interface)
-        val metadata = extractMetadata(url)
-        
-        // Check for authorized download
-        val authorizedDownloadUrl = checkAuthorizedDownloadSync(videoId)
-        
-        val qualities = mutableListOf<QualityOption>()
-        
-        if (authorizedDownloadUrl != null) {
-            // Authorized direct download available (user's own video via YouTube Studio)
-            qualities.add(QualityOption(
-                id = "youtube_authorized_download",
-                label = "Yetkili indirme (Kendi videonuz)",
-                url = authorizedDownloadUrl,
-                mimeType = "video/mp4",
-                hasAudio = true,
-                hasVideo = true
-            ))
-            DiagnosticsLog.add(null, "YOUTUBE_RESOLVE_SUCCESS",
-                "videoId=$videoId; authorizedDownload=true")
-        } else {
-            // No authorized direct download - offer official routes only
-            DiagnosticsLog.add(null, "YOUTUBE_RESOLVE_REJECTED",
-                "videoId=$videoId; authorizedDownload=false; reason=no_oauth_or_direct_url")
-            
-            qualities.add(QualityOption(
-                id = "youtube_official_watch",
-                label = "YouTube'da izle",
-                url = "https://www.youtube.com/watch?v=$videoId",
-                mimeType = "text/plain",
-                hasAudio = false,
-                hasVideo = false,
-                isExternalAction = true
-            ))
-            qualities.add(QualityOption(
-                id = "youtube_studio",
-                label = "YouTube Studio (Kendi videolarınızı indir)",
-                url = "https://studio.youtube.com/video/$videoId/edit",
-                mimeType = "text/plain",
-                hasAudio = false,
-                hasVideo = false,
-                isExternalAction = true
-            ))
-        }
+        val videoId = extractVideoId(url)
+            ?: return ResolveResult.Error("Geçersiz YouTube bağlantısı")
 
-        return ResolveResult.Success(metadata, qualities)
+        DiagnosticsLog.add(null, "YOUTUBE_RESOLVE_START", "videoId=$videoId; route=yt-dlp-worker")
+        val metadata = extractMetadata(url)
+        // This is an app action, not a direct media URL. HomeFragment routes it
+        // to PlayerFragment, which opens the yt-dlp quality picker and WorkManager.
+        return ResolveResult.Success(
+            metadata,
+            listOf(
+                QualityOption(
+                    id = "youtube_ytdlp",
+                    label = "YouTube · yt-dlp ile indir",
+                    url = url,
+                    mimeType = "application/x-youtube-dl",
+                    hasAudio = true,
+                    hasVideo = true,
+                    isExternalAction = false
+                )
+            )
+        )
     }
 
     internal fun extractVideoId(url: String): String? {
