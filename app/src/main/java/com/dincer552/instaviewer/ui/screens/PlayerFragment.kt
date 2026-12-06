@@ -116,7 +116,13 @@ class PlayerFragment : Fragment() {
             "X / Twitter" -> showX(url)
             else -> showPlatformPage(url)
         }
-        root.post { loadPlatformMetadata(url) }
+        root.post {
+            loadPlatformMetadata(url)
+            if (currentPlatform == "YouTube" &&
+                arguments?.getBoolean("start_youtube_download", false) == true) {
+                showYouTubeDownloadOptions(url)
+            }
+        }
         return root
     }
 
