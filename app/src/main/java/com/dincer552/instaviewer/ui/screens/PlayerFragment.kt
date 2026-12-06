@@ -748,9 +748,12 @@ class PlayerFragment : Fragment() {
                     }
                     append("\n\nİndirme kalitesini seç:")
                 }
+                // AlertDialog's message panel can suppress the choice list on some
+                // Android builds when setMessage() and setItems() are combined.
+                // Keep the metadata in the title and render the quality rows as the
+                // dialog's primary content so the user can always select a format.
                 AlertDialog.Builder(requireContext())
-                    .setTitle("YouTube indirme")
-                    .setMessage(details)
+                    .setTitle(details)
                     .setItems(video.choices.map { it.label }.toTypedArray()) { _, selected ->
                         enqueueYouTubeDownload(url, video.title, video.choices[selected])
                     }
