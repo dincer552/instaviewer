@@ -71,7 +71,7 @@ class SettingsFragment : Fragment() {
     private fun rebuild() {
         val parent = content ?: return
         parent.addView(TextView(requireContext()).apply {
-            text = "Ayarlar"; textSize = 22f; setTextColor(Color.WHITE); setTypeface(typeface, Typeface.BOLD)
+            text = "Ayarlar"; textSize = 20f; setTextColor(ContextCompat.getColor(requireContext(), R.color.textPrimary)); setTypeface(typeface, Typeface.BOLD)
         })
         section("İNDİRME")
         choice("İndirme kalitesi", "download_quality", listOf("Otomatik", "Standart", "Yüksek"), "Kaynak destekliyorsa tercih edilen kalite kullanılır.")
@@ -95,7 +95,7 @@ class SettingsFragment : Fragment() {
 
     private fun section(title: String) {
         content?.addView(TextView(requireContext()).apply {
-            text = title; textSize = 10f; setTextColor(ContextCompat.getColor(requireContext(), R.color.colorSecondary))
+            text = title; textSize = 11f; setTextColor(ContextCompat.getColor(requireContext(), R.color.colorSecondary))
             setTypeface(typeface, Typeface.BOLD); setPadding(2.dp(), 20.dp(), 2.dp(), 7.dp())
         })
     }
@@ -124,8 +124,8 @@ class SettingsFragment : Fragment() {
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 8.dp() }
         }
         val texts = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-        texts.addView(TextView(context).apply { text = title; textSize = 13f; setTextColor(Color.WHITE); setTypeface(typeface, Typeface.BOLD) })
-        texts.addView(TextView(context).apply { text = subtitle; textSize = 10f; setTextColor(ContextCompat.getColor(requireContext(), R.color.textSecondary)); setPadding(0, 3.dp(), 0, 0) })
+        texts.addView(TextView(context).apply { text = title; textSize = 13f; setTextColor(ContextCompat.getColor(requireContext(), R.color.textPrimary)); setTypeface(typeface, Typeface.BOLD) })
+        texts.addView(TextView(context).apply { text = subtitle; textSize = 11f; setTextColor(ContextCompat.getColor(requireContext(), R.color.textSecondary)); setPadding(0, 3.dp(), 0, 0) })
         card.addView(texts, LinearLayout.LayoutParams(0, -2, 1f))
         card.addView(Switch(context).apply {
             isChecked = prefs.getBoolean(key, default)
@@ -146,8 +146,8 @@ class SettingsFragment : Fragment() {
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 8.dp() }
             setOnClickListener { action() }
         }
-        card.addView(TextView(requireContext()).apply { text = title; textSize = 13f; setTextColor(Color.WHITE); setTypeface(typeface, Typeface.BOLD) })
-        card.addView(TextView(requireContext()).apply { text = subtitle; textSize = 10f; setTextColor(Color.LTGRAY); setPadding(0, 3.dp(), 0, 0) })
+        card.addView(TextView(requireContext()).apply { text = title; textSize = 13f; setTextColor(ContextCompat.getColor(requireContext(), R.color.textPrimary)); setTypeface(typeface, Typeface.BOLD) })
+        card.addView(TextView(requireContext()).apply { text = subtitle; textSize = 11f; setTextColor(ContextCompat.getColor(requireContext(), R.color.textSecondary)); setPadding(0, 3.dp(), 0, 0) })
         content?.addView(card)
     }
 
@@ -160,7 +160,7 @@ class SettingsFragment : Fragment() {
             val licenseText = TextView(requireContext()).apply {
                 this.text = "InstaViewer GPL-3.0-only lisansı altında dağıtılır. Bu yazılım herhangi bir garanti olmaksızın sunulur. Lisans koşulları ve haklarınız aşağıdadır.\n\n" + text
                 textSize = 11f
-                setTextColor(Color.WHITE)
+                setTextColor(ContextCompat.getColor(requireContext(), R.color.textPrimary))
                 setTextIsSelectable(true)
                 setPadding(14.dp(), 12.dp(), 14.dp(), 12.dp())
             }
@@ -197,11 +197,11 @@ class SettingsFragment : Fragment() {
         val texts = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         texts.addView(TextView(context).apply {
             text = "Ayrıntılı sistem loglarını kaydet"
-            textSize = 13f; setTextColor(Color.WHITE); setTypeface(typeface, Typeface.BOLD)
+            textSize = 13f; setTextColor(ContextCompat.getColor(requireContext(), R.color.textPrimary)); setTypeface(typeface, Typeface.BOLD)
         })
         texts.addView(TextView(context).apply {
             text = "Link açma, ağ, oynatma, indirme, izin ve ayar hatalarını kaydeder."
-            textSize = 10f; setTextColor(Color.LTGRAY); setPadding(0, 3.dp(), 0, 0)
+            textSize = 11f; setTextColor(ContextCompat.getColor(requireContext(), R.color.textSecondary)); setPadding(0, 3.dp(), 0, 0)
         })
         card.addView(texts, LinearLayout.LayoutParams(0, -2, 1f))
         card.addView(Switch(context).apply {
@@ -216,7 +216,7 @@ class SettingsFragment : Fragment() {
         row("Sistem loglarını görüntüle", "Olayları, hata nedenlerini ve teknik ayrıntıları incele.") {
             DiagnosticsLog.add(context, "LOG_VIEW_OPEN", "Ayarlar içinden sistem log görüntüleyicisi açıldı")
             val logText = TextView(context).apply {
-                text = DiagnosticsLog.read(context); textSize = 10f
+                text = DiagnosticsLog.read(context); textSize = 11f
                 setTextIsSelectable(true); setPadding(14.dp(), 12.dp(), 14.dp(), 12.dp())
             }
             val scroll = ScrollView(context).apply { addView(logText) }
