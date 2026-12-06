@@ -33,6 +33,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import androidx.appcompat.app.AlertDialog
 import androidx.fragment.app.Fragment
+import androidx.core.content.ContextCompat
 import com.dincer552.instaviewer.R
 import com.dincer552.instaviewer.util.DiagnosticsLog
 import java.text.DecimalFormat
@@ -223,9 +224,9 @@ class DownloadsFragment : Fragment() {
             orientation = LinearLayout.VERTICAL
             setPadding(14.dp(), 13.dp(), 14.dp(), 12.dp())
             background = GradientDrawable().apply {
-                setColor(Color.rgb(32, 35, 42))
-                cornerRadius = 14.dp().toFloat()
-                setStroke(1.dp(), Color.rgb(54, 58, 68))
+                setColor(ContextCompat.getColor(context, R.color.amoledPanel))
+                cornerRadius = 16.dp().toFloat()
+                setStroke(1.dp(), ContextCompat.getColor(context, R.color.divider))
             }
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 bottomMargin = 12.dp()
@@ -237,9 +238,9 @@ class DownloadsFragment : Fragment() {
         }
         titleRow.addView(TextView(context).apply {
             text = row.title
-            textSize = 15f
+            textSize = 14f
             setTypeface(typeface, Typeface.BOLD)
-            setTextColor(Color.WHITE)
+            setTextColor(ContextCompat.getColor(context, R.color.textPrimary))
             maxLines = 2
             ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
@@ -259,7 +260,7 @@ class DownloadsFragment : Fragment() {
         card.addView(TextView(context).apply {
             text = formatDate(row.modifiedAt) + "   ·   " + formatBytes(row.sizeForSort)
             textSize = 12f
-            setTextColor(Color.LTGRAY)
+            setTextColor(ContextCompat.getColor(context, R.color.textSecondary))
             setPadding(0, 7.dp(), 0, 5.dp())
         })
 
@@ -269,7 +270,7 @@ class DownloadsFragment : Fragment() {
                 max = 100
                 isIndeterminate = row.total <= 0
                 progress = if (row.total > 0) ((row.downloaded * 100) / row.total).toInt().coerceIn(0, 100) else 0
-                progressTintList = android.content.res.ColorStateList.valueOf(Color.rgb(70, 205, 125))
+                progressTintList = android.content.res.ColorStateList.valueOf(ContextCompat.getColor(context, R.color.colorSecondary))
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 6.dp()))
             val progressLabel = if (row.total > 0) {
                 formatBytes(row.downloaded) + " / " + formatBytes(row.total) + "  ·  " +
@@ -285,7 +286,7 @@ class DownloadsFragment : Fragment() {
             card.addView(TextView(context).apply {
                 text = failureReason(row.reason)
                 textSize = 11f
-                setTextColor(Color.rgb(255, 150, 150))
+                setTextColor(ContextCompat.getColor(context, R.color.colorError))
                 setPadding(0, 3.dp(), 0, 2.dp())
             })
         }
@@ -296,7 +297,7 @@ class DownloadsFragment : Fragment() {
             setPadding(0, 10.dp(), 0, 0)
         }
         if (row.stopped) {
-            actions.addView(actionText("Devam Et", true, Color.rgb(105, 210, 145)) { resumeDownload(row) })
+            actions.addView(actionText("Devam Et", true, ContextCompat.getColor(context, R.color.colorSecondary)) { resumeDownload(row) })
         } else if (row.status == DownloadManager.STATUS_RUNNING || row.status == DownloadManager.STATUS_PENDING ||
             row.status == DownloadManager.STATUS_PAUSED) {
             actions.addView(actionText("Durdur", true, Color.rgb(245, 175, 85)) { stopDownload(row) })
@@ -305,12 +306,12 @@ class DownloadsFragment : Fragment() {
             if (row.status == DownloadManager.STATUS_SUCCESSFUL) openDownloadedFile(row)
         })
         actions.addView(actionText("Klasörde göster", true) { showDownloadsFolder() })
-        actions.addView(actionText("Sil", true, Color.rgb(255, 125, 125)) { confirmDelete(row) })
+        actions.addView(actionText("Sil", true, ContextCompat.getColor(context, R.color.colorError)) { confirmDelete(row) })
         card.addView(actions)
         return card
     }
 
-    private fun actionText(label: String, enabled: Boolean, color: Int = Color.rgb(130, 190, 255), onClick: () -> Unit): TextView {
+    private fun actionText(label: String, enabled: Boolean, color: Int = ContextCompat.getColor(context, R.color.colorSecondary), onClick: () -> Unit): TextView {
         return TextView(requireContext()).apply {
             text = label
             textSize = 12f
