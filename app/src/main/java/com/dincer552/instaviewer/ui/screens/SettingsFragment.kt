@@ -15,6 +15,8 @@ import android.widget.Switch
 import android.widget.Toast
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.core.content.ContextCompat
+import com.dincer552.instaviewer.R
 import androidx.fragment.app.Fragment
 import com.dincer552.instaviewer.util.DiagnosticsLog
 import com.dincer552.instaviewer.util.VmLogSender
@@ -27,14 +29,14 @@ class SettingsFragment : Fragment() {
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
         val context = requireContext()
-        val scroll = ScrollView(context).apply { setBackgroundColor(Color.rgb(16, 17, 22)) }
+        val scroll = ScrollView(context).apply { setBackgroundColor(ContextCompat.getColor(context, R.color.colorBackground)) }
         content = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(16.dp(), 14.dp(), 16.dp(), 28.dp())
         }
         scroll.addView(content)
         content?.addView(TextView(context).apply {
-            text = "Ayarlar"; textSize = 22f; setTextColor(Color.WHITE); setTypeface(typeface, Typeface.BOLD)
+            text = "Ayarlar"; textSize = 20f; setTextColor(ContextCompat.getColor(requireContext(), R.color.textPrimary)); setTypeface(typeface, Typeface.BOLD)
         })
         section("İNDİRME")
         choice("İndirme kalitesi", "download_quality", listOf("Otomatik", "Standart", "Yüksek"),
@@ -93,7 +95,7 @@ class SettingsFragment : Fragment() {
 
     private fun section(title: String) {
         content?.addView(TextView(requireContext()).apply {
-            text = title; textSize = 10f; setTextColor(Color.rgb(150, 160, 180))
+            text = title; textSize = 10f; setTextColor(ContextCompat.getColor(requireContext(), R.color.colorSecondary))
             setTypeface(typeface, Typeface.BOLD); setPadding(2.dp(), 20.dp(), 2.dp(), 7.dp())
         })
     }
@@ -118,12 +120,12 @@ class SettingsFragment : Fragment() {
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             setPadding(13.dp(), 10.dp(), 10.dp(), 10.dp())
-            background = GradientDrawable().apply { setColor(Color.rgb(32,35,42)); cornerRadius = 13.dp().toFloat() }
+            background = GradientDrawable().apply { setColor(ContextCompat.getColor(requireContext(), R.color.amoledPanel)); setStroke(1.dp(), ContextCompat.getColor(requireContext(), R.color.divider)); cornerRadius = 16.dp().toFloat() }
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 8.dp() }
         }
         val texts = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         texts.addView(TextView(context).apply { text = title; textSize = 13f; setTextColor(Color.WHITE); setTypeface(typeface, Typeface.BOLD) })
-        texts.addView(TextView(context).apply { text = subtitle; textSize = 10f; setTextColor(Color.LTGRAY); setPadding(0, 3.dp(), 0, 0) })
+        texts.addView(TextView(context).apply { text = subtitle; textSize = 10f; setTextColor(ContextCompat.getColor(requireContext(), R.color.textSecondary)); setPadding(0, 3.dp(), 0, 0) })
         card.addView(texts, LinearLayout.LayoutParams(0, -2, 1f))
         card.addView(Switch(context).apply {
             isChecked = prefs.getBoolean(key, default)
@@ -139,7 +141,7 @@ class SettingsFragment : Fragment() {
     private fun row(title: String, subtitle: String, action: () -> Unit) {
         val card = LinearLayout(requireContext()).apply {
             orientation = LinearLayout.VERTICAL; setPadding(13.dp(), 11.dp(), 13.dp(), 11.dp())
-            background = GradientDrawable().apply { setColor(Color.rgb(32,35,42)); cornerRadius = 13.dp().toFloat() }
+            background = GradientDrawable().apply { setColor(ContextCompat.getColor(requireContext(), R.color.amoledPanel)); setStroke(1.dp(), ContextCompat.getColor(requireContext(), R.color.divider)); cornerRadius = 16.dp().toFloat() }
             isClickable = true; isFocusable = true
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 8.dp() }
             setOnClickListener { action() }
@@ -188,7 +190,7 @@ class SettingsFragment : Fragment() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(13.dp(), 10.dp(), 10.dp(), 10.dp())
             background = GradientDrawable().apply {
-                setColor(Color.rgb(32, 35, 42)); cornerRadius = 13.dp().toFloat()
+                setColor(ContextCompat.getColor(requireContext(), R.color.amoledPanel)); setStroke(1.dp(), ContextCompat.getColor(requireContext(), R.color.divider)); cornerRadius = 16.dp().toFloat()
             }
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 8.dp() }
         }
