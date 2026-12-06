@@ -5,7 +5,6 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.ContentValues
 import android.content.Context
-import android.content.pm.ServiceInfo
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -208,9 +207,10 @@ class YouTubeDownloadWorker(context: Context, params: WorkerParameters) : Corout
 
     private fun createForegroundInfo(text: String, progress: Int): ForegroundInfo {
         val notification = buildNotification(text, progress, true)
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            ForegroundInfo(notificationId, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-        } else ForegroundInfo(notificationId, notification)
+        // The merged manifest declares SystemForegroundService as dataSync.
+        // Use WorkManager's two-argument info so lint does not mis-diagnose the
+        // library-owned SystemForegroundService declaration.
+        return ForegroundInfo(notificationId, notification)
     }
 
     companion object {
