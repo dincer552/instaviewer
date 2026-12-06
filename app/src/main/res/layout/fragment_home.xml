@@ -42,6 +42,7 @@
 
         <Button
             android:id="@+id/analyze_button"
+            style="@style/Widget.LinkViewer.Button.Primary"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
@@ -50,6 +51,7 @@
 
         <Button
             android:id="@+id/paste_button"
+            style="@style/Widget.LinkViewer.Button.Secondary"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
@@ -92,7 +94,7 @@
         android:layout_marginTop="16dp"
         android:visibility="gone"
         app:cardBackgroundColor="@color/cardBackground"
-        app:cardCornerRadius="12dp"
+        app:cardCornerRadius="16dp"
         app:cardElevation="4dp"
         app:layout_constraintTop_toBottomOf="@id/status_text"
         app:layout_constraintStart_toStartOf="parent"
@@ -125,7 +127,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="Video Başlığı"
-                    android:textSize="15sp"
+                    android:textSize="14sp"
                     android:textStyle="bold"
                     android:textColor="@color/textPrimary"
                     android:maxLines="2"
@@ -168,6 +170,7 @@
 
     <Button
         android:id="@+id/download_button"
+        style="@style/Widget.LinkViewer.Button.Primary"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:text="İndir"
