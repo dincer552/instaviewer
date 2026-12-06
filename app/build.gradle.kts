@@ -22,6 +22,10 @@ android {
         versionName = appVersionName
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "MEDIA_RESOLVER_BASE_URL", "\"https://signer.dinceryuksek.com\"")
+        ndk {
+            // Keep this release compatible with the owner's ARM64 Android phone.
+            abiFilters.add("arm64-v8a")
+        }
     }
 
     signingConfigs {
