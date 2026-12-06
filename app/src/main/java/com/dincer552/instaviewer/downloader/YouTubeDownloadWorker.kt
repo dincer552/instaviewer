@@ -20,6 +20,7 @@ import com.yausername.youtubedl_android.YoutubeDL
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.runInterruptible
 import java.io.File
 
 class YouTubeDownloadWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
@@ -56,7 +57,7 @@ class YouTubeDownloadWorker(context: Context, params: WorkerParameters) : Corout
             val choice = YouTubeDownloadEngine.Choice(if (audioOnly) "MP3" else "Video", selector, audioOnly)
             val request = YouTubeDownloadEngine.buildRequest(url, choice, outputDirectory.absolutePath)
             var lastPercent = -1
-            val response = withContext(Dispatchers.IO) {
+            val response = runInterruptible(Dispatchers.IO) {
                 YoutubeDL.getInstance().execute(request, id.toString(), false) { progress, eta, line ->
                     val percent = progress.toInt().coerceIn(0, 100)
                     if (percent != lastPercent) {
