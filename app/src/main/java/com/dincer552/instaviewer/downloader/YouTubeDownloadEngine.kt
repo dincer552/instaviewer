@@ -106,6 +106,7 @@ object YouTubeDownloadEngine {
             addOption("--no-playlist")
             addOption("--no-warnings")
             addOption("--no-call-home")
+            addOption("--remote-components", "ejs:github")
         }
         val info = YoutubeDL.getInstance().getInfo(request)
         val heights = info.formats.orEmpty()
@@ -136,6 +137,7 @@ object YouTubeDownloadEngine {
             addOption("--newline")
             addOption("--no-warnings")
             addOption("--no-call-home")
+            addOption("--remote-components", "ejs:github")
             addOption("--print", "after_move:filepath")
             addOption("-P", outputDirectory)
             addOption("-o", "%(title).180B [%(id)s].%(ext)s")
