@@ -3,10 +3,13 @@ package com.dincer552.instaviewer.downloader
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.content.ContentValues
 import android.content.Context
 import android.content.pm.ServiceInfo
+import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.provider.MediaStore
 import androidx.core.app.NotificationCompat
 import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
@@ -35,9 +38,14 @@ class YouTubeDownloadWorker(context: Context, params: WorkerParameters) : Corout
             "workId=$id; audioOnly=$audioOnly; format=$selector; wifiOnly=$wifiOnly; url=${DiagnosticsLog.safeUrl(url)}")
 
         return try {
-            val outputDirectory = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "InstaViewer")
+            // Scoped storage blocks direct writes into public Downloads on Android 10+.
+            // yt-dlp writes to a private staging directory; the completed file is then
+            // published to MediaStore so it appears in Downloads/InstaViewer and in the app.
+            val stagingRoot = applicationContext.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+                ?: applicationContext.cacheDir
+            val outputDirectory = File(stagingRoot, "youtube-$id")
             if (!outputDirectory.exists() && !outputDirectory.mkdirs()) {
-                throw IllegalStateException("İndirilenler/InstaViewer klasörü oluşturulamadı")
+                throw IllegalStateException("Geçici indirme klasörü oluşturulamadı")
             }
 
             YouTubeDownloadEngine.initialize(applicationContext)
@@ -52,7 +60,7 @@ class YouTubeDownloadWorker(context: Context, params: WorkerParameters) : Corout
                     val percent = progress.toInt().coerceIn(0, 100)
                     if (percent != lastPercent) {
                         lastPercent = percent
-                        val detail = line?.take(160) ?: "İndiriliyor"
+                        val detail = line?.take(150) ?: "İndiriliyor"
                         notificationManager.notify(notificationId, buildNotification("$detail · ETA ${eta}s", percent, true))
                         DiagnosticsLog.add(applicationContext, "YOUTUBE_YTDLP_PROGRESS",
                             "workId=$id; progress=$percent; etaSeconds=$eta; line=${detail.replace('\n', ' ')}")
@@ -64,14 +72,19 @@ class YouTubeDownloadWorker(context: Context, params: WorkerParameters) : Corout
                 throw IllegalStateException(response.err.takeLast(1200).ifBlank { "yt-dlp exit=${response.exitCode}" })
             }
 
-            val outputPath = response.out.lineSequence().map { it.trim() }
-                .lastOrNull { it.isNotBlank() && File(it).isFile }
-            if (outputPath != null) {
-                android.media.MediaScannerConnection.scanFile(applicationContext, arrayOf(outputPath), null, null)
+            val outputFile = findOutputFile(response.out, outputDirectory)
+                ?: throw IllegalStateException("yt-dlp indirmeyi tamamladı ancak çıktı dosyası bulunamadı. Loglarda yt-dlp çıktısını kontrol et.")
+            val fileSize = outputFile.length()
+            if (fileSize <= 0L) {
+                throw IllegalStateException("İndirilen dosya boş; YouTube çıktısı geçersiz.")
             }
+
+            val publishedUri = withContext(Dispatchers.IO) { publishToDownloads(outputFile) }
+            outputDirectory.deleteRecursively()
+
             notificationManager.notify(notificationId, buildNotification("İndirme tamamlandı · İndirilenler/InstaViewer", 100, false))
             DiagnosticsLog.add(applicationContext, "YOUTUBE_YTDLP_COMPLETED",
-                "workId=$id; exit=${response.exitCode}; outputFound=${outputPath != null}; title=${title.take(120)}; elapsedMs=${response.elapsedTime}")
+                "workId=$id; exit=${response.exitCode}; outputFound=true; uri=$publishedUri; bytes=$fileSize; title=${title.take(120)}; elapsedMs=${response.elapsedTime}")
             Result.success()
         } catch (cancelled: CancellationException) {
             runCatching { YoutubeDL.getInstance().destroyProcessById(id.toString()) }
@@ -84,6 +97,84 @@ class YouTubeDownloadWorker(context: Context, params: WorkerParameters) : Corout
             notificationManager.notify(notificationId, buildNotification("İndirme başarısız: ${error.message?.take(100) ?: "bilinmeyen hata"}", 0, false))
             Result.failure()
         }
+    }
+
+    private fun findOutputFile(stdout: String, directory: File): File? {
+        val printedPath = stdout.lineSequence()
+            .map { it.trim().trim('"') }
+            .map { File(it) }
+            .lastOrNull { it.isFile && it.length() > 0L }
+        return printedPath ?: directory.walkTopDown()
+            .filter { it.isFile && it.length() > 0L }
+            .maxByOrNull { it.lastModified() }
+    }
+
+    private fun publishToDownloads(source: File): Uri {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val resolver = applicationContext.contentResolver
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, source.name)
+                put(MediaStore.MediaColumns.MIME_TYPE, mimeTypeFor(source))
+                put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/InstaViewer/")
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val destination = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: throw IllegalStateException("İndirilenler klasörüne MediaStore kaydı açılamadı")
+            try {
+                val output = resolver.openOutputStream(destination, "w")
+                    ?: throw IllegalStateException("İndirilenler dosyası yazmaya açılamadı")
+                output.use { stream ->
+                    source.inputStream().use { input -> input.copyTo(stream) }
+                }
+                val publishValues = ContentValues().apply {
+                    put(MediaStore.MediaColumns.IS_PENDING, 0)
+                }
+                if (resolver.update(destination, publishValues, null, null) <= 0) {
+                    throw IllegalStateException("İndirilen dosya MediaStore'a yayımlanamadı")
+                }
+                source.delete()
+                return destination
+            } catch (error: Exception) {
+                resolver.delete(destination, null, null)
+                throw error
+            }
+        }
+
+        val publicDirectory = File(
+            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+            "InstaViewer"
+        )
+        if (!publicDirectory.exists() && !publicDirectory.mkdirs()) {
+            throw IllegalStateException("İndirilenler/InstaViewer klasörü oluşturulamadı")
+        }
+        var target = File(publicDirectory, source.name)
+        var suffix = 1
+        while (target.exists()) {
+            val renamed = if (source.extension.isBlank()) {
+                "${source.nameWithoutExtension} ($suffix)"
+            } else {
+                "${source.nameWithoutExtension} ($suffix).${source.extension}"
+            }
+            target = File(publicDirectory, renamed)
+            suffix++
+        }
+        source.copyTo(target, overwrite = false)
+        android.media.MediaScannerConnection.scanFile(applicationContext, arrayOf(target.absolutePath), null, null)
+        source.delete()
+        return Uri.fromFile(target)
+    }
+
+    private fun mimeTypeFor(file: File): String = when (file.extension.lowercase()) {
+        "mp4", "m4v" -> "video/mp4"
+        "webm" -> "video/webm"
+        "mkv" -> "video/x-matroska"
+        "mov" -> "video/quicktime"
+        "mp3" -> "audio/mpeg"
+        "m4a" -> "audio/mp4"
+        "opus" -> "audio/opus"
+        "ogg" -> "audio/ogg"
+        "wav" -> "audio/wav"
+        else -> "application/octet-stream"
     }
 
     private fun createNotificationChannel() {
