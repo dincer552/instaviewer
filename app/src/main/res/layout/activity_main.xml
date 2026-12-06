@@ -43,8 +43,6 @@
         app:itemIconTint="@color/bottom_nav_tint"
         app:itemTextColor="@color/bottom_nav_tint"
         app:itemIconSize="22dp"
-        app:itemActiveIndicatorEnabled="true"
-        app:itemActiveIndicatorColor="@color/colorSecondaryContainer"
         app:itemRippleColor="@color/colorSecondaryContainer"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintStart_toStartOf="parent"
