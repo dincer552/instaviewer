@@ -33,6 +33,13 @@ android {
         }
     }
 
+    // Keep bundled yt-dlp Python/FFmpeg native libraries in APK lib/ so Android extracts them.
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -56,7 +63,6 @@ android {
         unitTests.isReturnDefaultValues = true
     }
 }
-
 
 dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
