@@ -14,6 +14,7 @@ import androidx.work.WorkerParameters
 import androidx.work.WorkManager
 import com.dincer552.instaviewer.util.DiagnosticsLog
 import com.yausername.youtubedl_android.YoutubeDL
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -72,18 +73,17 @@ class YouTubeDownloadWorker(context: Context, params: WorkerParameters) : Corout
             DiagnosticsLog.add(applicationContext, "YOUTUBE_YTDLP_COMPLETED",
                 "workId=$id; exit=${response.exitCode}; outputFound=${outputPath != null}; title=${title.take(120)}; elapsedMs=${response.elapsedTime}")
             Result.success()
+        } catch (cancelled: CancellationException) {
+            runCatching { YoutubeDL.getInstance().destroyProcessById(id.toString()) }
+            DiagnosticsLog.add(applicationContext, "YOUTUBE_YTDLP_CANCELLED",
+                "workId=$id; yt-dlp process cancellation requested")
+            throw cancelled
         } catch (error: Exception) {
             DiagnosticsLog.add(applicationContext, "YOUTUBE_YTDLP_FAILED",
                 "workId=$id; ${error.javaClass.simpleName}: ${error.message}", error)
             notificationManager.notify(notificationId, buildNotification("İndirme başarısız: ${error.message?.take(100) ?: "bilinmeyen hata"}", 0, false))
             Result.failure()
         }
-    }
-
-    override fun onStopped() {
-        runCatching { YoutubeDL.getInstance().destroyProcessById(id.toString()) }
-        DiagnosticsLog.add(applicationContext, "YOUTUBE_YTDLP_STOPPED", "workId=$id; yt-dlp process cancellation requested")
-        super.onStopped()
     }
 
     private fun createNotificationChannel() {
