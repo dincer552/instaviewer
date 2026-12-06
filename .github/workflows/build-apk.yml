@@ -41,7 +41,7 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
-          packages: "platforms;android-36 build-tools;${{ env.ANDROID_BUILD_TOOLS_VERSION }}"
+          packages: "platforms;android-36 build-tools;${{ env.ANDROID_BUILD_TOOLS_VERSION }} ndk;28.2.13676358"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -95,6 +95,8 @@ jobs:
           APK="$(find app/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' -print -quit)"
           test -n "$APK"
           test -s "$APK"
+          echo "Unsigned APK size: $(stat -c%s "$APK") bytes"
+          ls -lh "$APK"
           echo "path=$APK" >> "$GITHUB_OUTPUT"
 
       - name: Verify central signer health

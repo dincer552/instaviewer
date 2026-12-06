@@ -9,6 +9,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.io.File
 
 /**
  * App-facing yt-dlp bridge. The native Python/yt-dlp/QuickJS runtime and FFmpeg
@@ -30,6 +31,26 @@ object YouTubeDownloadEngine {
         val appContext = context.applicationContext
         YoutubeDL.getInstance().init(appContext)
         FFmpeg.getInstance().init(appContext)
+
+        // FFmpeg 0.18.1 may load bundled libraries such as librubberband.so
+        // that depend on libc++_shared.so. Make the NDK runtime available in
+        // FFmpeg's extracted usr/lib directory, which the wrapper adds to
+        // LD_LIBRARY_PATH for every yt-dlp process.
+        val packagedLibcxx = File(appContext.applicationInfo.nativeLibraryDir, "libc++_shared.so")
+        if (!packagedLibcxx.isFile) {
+            throw IllegalStateException("ARM64 libc++_shared.so is missing from the APK")
+        }
+        val ffmpegRuntimeDir = File(appContext.noBackupFilesDir, "${YoutubeDL.baseName}/packages/ffmpeg/usr/lib")
+        if (!ffmpegRuntimeDir.exists() && !ffmpegRuntimeDir.mkdirs()) {
+            throw IllegalStateException("FFmpeg runtime directory could not be created")
+        }
+        val ffmpegLibcxx = File(ffmpegRuntimeDir, "libc++_shared.so")
+        if (!ffmpegLibcxx.isFile || ffmpegLibcxx.length() != packagedLibcxx.length()) {
+            packagedLibcxx.copyTo(ffmpegLibcxx, overwrite = true)
+        }
+        DiagnosticsLog.add(appContext, "YOUTUBE_FFMPEG_CXX_RUNTIME",
+            "bundled=true; bytes=${ffmpegLibcxx.length()}")
+
         initialized = true
         DiagnosticsLog.add(appContext, "YOUTUBE_RUNTIME_INITIALIZED",
             "yt-dlp Android runtime and FFmpeg initialized; version=${YoutubeDL.getInstance().versionName(appContext)}")
