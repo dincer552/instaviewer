@@ -1,41 +1,42 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="colorPrimary">#7B4F9E</color>
-    <color name="colorPrimaryDark">#6B408A</color>
+    <!-- InstaViewer neon palette: deep midnight surfaces, violet primary, cyan accent. -->
+    <color name="colorPrimary">#A855F7</color>
+    <color name="colorPrimaryDark">#7E22CE</color>
     <color name="colorOnPrimary">#FFFFFF</color>
-    <color name="colorSecondary">#64B5F6</color>
-    <color name="colorSecondaryContainer">#E3F2FD</color>
-    <color name="colorOnSecondary">#1A237E</color>
-    <color name="colorSurface">#12141A</color>
-    <color name="colorSurfaceVariant">#21262C</color>
-    <color name="cardBackground">#252932</color>
-    <color name="colorOnSurface">#E0E0E0</color>
-    <color name="colorOnSurfaceVariant">#888888</color>
-    <color name="colorBackground">#12141A</color>
-    <color name="colorError">#FF5252</color>
-    <color name="colorErrorContainer">#FFCDD2</color>
+    <color name="colorSecondary">#22D3EE</color>
+    <color name="colorSecondaryContainer">#123744</color>
+    <color name="colorOnSecondary">#05232B</color>
+    <color name="colorSurface">#090B16</color>
+    <color name="colorSurfaceVariant">#171C2D</color>
+    <color name="cardBackground">#11172A</color>
+    <color name="colorOnSurface">#F1F3FF</color>
+    <color name="colorOnSurfaceVariant">#A3AEC8</color>
+    <color name="colorBackground">#080A13</color>
+    <color name="colorError">#FF647C</color>
+    <color name="colorErrorContainer">#451A2A</color>
 
-    <color name="amoledBlack">#000000</color>
-    <color name="launcherBackground">#24164D</color>
-    <color name="amoledDarkest">#0A0A0A</color>
-    <color name="amoledDarker">#141414</color>
-    <color name="amoledDark">#1E1E1E</color>
-    <color name="amoledDarkMuted">#25292F</color>
-    <color name="amoledPanel">#252932</color>
-    <color name="amoledInputBg">#303540</color>
-    <color name="amoledChipBg">#2D323A</color>
+    <color name="amoledBlack">#060711</color>
+    <color name="launcherBackground">#241044</color>
+    <color name="amoledDarkest">#070812</color>
+    <color name="amoledDarker">#0D1020</color>
+    <color name="amoledDark">#14182A</color>
+    <color name="amoledDarkMuted">#1B2035</color>
+    <color name="amoledPanel">#11172A</color>
+    <color name="amoledInputBg">#171E33</color>
+    <color name="amoledChipBg">#1B2A40</color>
 
-    <color name="textPrimary">#E0E0E0</color>
-    <color name="textSecondary">#888888</color>
-    <color name="textHint">#666666</color>
-    <color name="textCaption">#555555</color>
-    <color name="textInverse">#12141A</color>
+    <color name="textPrimary">#F1F3FF</color>
+    <color name="textSecondary">#A3AEC8</color>
+    <color name="textHint">#7F8BA8</color>
+    <color name="textCaption">#73809F</color>
+    <color name="textInverse">#080A13</color>
 
-    <color name="progressActive">#7B4F9E</color>
-    <color name="progressInactive">#4A4A4A</color>
+    <color name="progressActive">#22D3EE</color>
+    <color name="progressInactive">#29324A</color>
 
-    <color name="divider">#333333</color>
+    <color name="divider">#29324A</color>
 
-    <color name="bottom_nav_item_color">#888888</color>
-    <color name="bottom_nav_selected_color">#7B4F9E</color>
+    <color name="bottom_nav_item_color">#8793B1</color>
+    <color name="bottom_nav_selected_color">#22D3EE</color>
 </resources>
