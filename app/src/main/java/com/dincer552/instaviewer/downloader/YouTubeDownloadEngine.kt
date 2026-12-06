@@ -1,21 +1,28 @@
 package com.dincer552.instaviewer.downloader
 
 import android.content.Context
+import com.dincer552.instaviewer.util.DiagnosticsLog
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
  * App-facing yt-dlp bridge. The native Python/yt-dlp/QuickJS runtime and FFmpeg
- * are initialized once by the upstream GPL-3.0 Android wrapper.
+ * are initialized by the upstream GPL-3.0 Android wrapper.
  */
 object YouTubeDownloadEngine {
     data class Choice(val label: String, val formatSelector: String, val audioOnly: Boolean = false)
     data class VideoOptions(val title: String, val uploader: String?, val durationSeconds: Long, val choices: List<Choice>)
 
     @Volatile private var initialized = false
+    private val updateMutex = Mutex()
+    private const val PREFS_NAME = "instaviewer_ytdlp"
+    private const val KEY_LAST_UPDATE_CHECK = "last_update_check"
+    private const val UPDATE_CHECK_INTERVAL_MS = 24L * 60L * 60L * 1000L
 
     @Synchronized
     fun initialize(context: Context) {
@@ -24,13 +31,60 @@ object YouTubeDownloadEngine {
         YoutubeDL.getInstance().init(appContext)
         FFmpeg.getInstance().init(appContext)
         initialized = true
+        DiagnosticsLog.add(appContext, "YOUTUBE_RUNTIME_INITIALIZED",
+            "yt-dlp Android runtime and FFmpeg initialized; version=${YoutubeDL.getInstance().versionName(appContext)}")
+    }
+
+    /**
+     * Check the stable yt-dlp channel once per day. A failed update is logged but
+     * does not disable a still-usable bundled runtime or block a public download.
+     */
+    suspend fun ensureUpToDate(context: Context) {
+        val appContext = context.applicationContext
+        initialize(appContext)
+        updateMutex.withLock {
+            val preferences = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val now = System.currentTimeMillis()
+            val lastCheck = preferences.getLong(KEY_LAST_UPDATE_CHECK, 0L)
+            if (now - lastCheck < UPDATE_CHECK_INTERVAL_MS) return@withLock
+
+            try {
+                val status = withContext(Dispatchers.IO) {
+                    YoutubeDL.getInstance().updateYoutubeDL(appContext, YoutubeDL.UpdateChannel.STABLE)
+                }
+                preferences.edit().putLong(KEY_LAST_UPDATE_CHECK, now).apply()
+                DiagnosticsLog.add(appContext, "YOUTUBE_YTDLP_UPDATE_CHECK",
+                    "status=$status; version=${YoutubeDL.getInstance().versionName(appContext)}")
+            } catch (error: Exception) {
+                // Limit retries to avoid delaying each video inspection when GitHub is unavailable.
+                preferences.edit().putLong(KEY_LAST_UPDATE_CHECK, now - UPDATE_CHECK_INTERVAL_MS + 60L * 60L * 1000L).apply()
+                DiagnosticsLog.add(appContext, "YOUTUBE_YTDLP_UPDATE_FAILED",
+                    "Keeping bundled yt-dlp; ${error.javaClass.simpleName}: ${error.message}", error)
+            }
+        }
+    }
+
+    suspend fun updateNow(context: Context): String = updateMutex.withLock {
+        val appContext = context.applicationContext
+        initialize(appContext)
+        val status = withContext(Dispatchers.IO) {
+            YoutubeDL.getInstance().updateYoutubeDL(appContext, YoutubeDL.UpdateChannel.STABLE)
+        }
+        appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().putLong(KEY_LAST_UPDATE_CHECK, System.currentTimeMillis()).apply()
+        val version = YoutubeDL.getInstance().versionName(appContext) ?: "bilinmiyor"
+        DiagnosticsLog.add(appContext, "YOUTUBE_YTDLP_MANUAL_UPDATE",
+            "status=$status; version=$version")
+        "yt-dlp $version · $status"
     }
 
     suspend fun inspect(context: Context, url: String): VideoOptions = withContext(Dispatchers.IO) {
         initialize(context)
+        ensureUpToDate(context)
         val request = YoutubeDLRequest(url).apply {
             addOption("--no-playlist")
             addOption("--no-warnings")
+            addOption("--no-call-home")
         }
         val info = YoutubeDL.getInstance().getInfo(request)
         val heights = info.formats.orEmpty()
@@ -60,6 +114,7 @@ object YouTubeDownloadEngine {
             addOption("--no-mtime")
             addOption("--newline")
             addOption("--no-warnings")
+            addOption("--no-call-home")
             addOption("--print", "after_move:filepath")
             addOption("-P", outputDirectory)
             addOption("-o", "%(title).180B [%(id)s].%(ext)s")
