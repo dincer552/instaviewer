@@ -49,6 +49,7 @@ class YouTubeDownloadWorker(context: Context, params: WorkerParameters) : Corout
             }
 
             YouTubeDownloadEngine.initialize(applicationContext)
+            YouTubeDownloadEngine.ensureUpToDate(applicationContext)
             createNotificationChannel()
             setForeground(createForegroundInfo("YouTube indirmesi hazırlanıyor", 0))
 
@@ -56,7 +57,7 @@ class YouTubeDownloadWorker(context: Context, params: WorkerParameters) : Corout
             val request = YouTubeDownloadEngine.buildRequest(url, choice, outputDirectory.absolutePath)
             var lastPercent = -1
             val response = withContext(Dispatchers.IO) {
-                YoutubeDL.getInstance().execute(request, id.toString(), true) { progress, eta, line ->
+                YoutubeDL.getInstance().execute(request, id.toString(), false) { progress, eta, line ->
                     val percent = progress.toInt().coerceIn(0, 100)
                     if (percent != lastPercent) {
                         lastPercent = percent
@@ -69,7 +70,7 @@ class YouTubeDownloadWorker(context: Context, params: WorkerParameters) : Corout
             }
 
             if (response.exitCode != 0) {
-                throw IllegalStateException(response.err.takeLast(1200).ifBlank { "yt-dlp exit=${response.exitCode}" })
+                throw IllegalStateException((response.err.ifBlank { response.out }).takeLast(1200).ifBlank { "yt-dlp exit=${response.exitCode}" })
             }
 
             val outputFile = findOutputFile(response.out, outputDirectory)
