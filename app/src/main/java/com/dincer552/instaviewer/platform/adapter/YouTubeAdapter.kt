@@ -35,7 +35,15 @@ class YouTubeAdapter : PlatformAdapter {
             ?: return ResolveResult.Error("Geçersiz YouTube bağlantısı")
 
         DiagnosticsLog.add(null, "YOUTUBE_RESOLVE_START", "videoId=$videoId; route=yt-dlp-worker")
-        val metadata = extractMetadata(url)
+        // Keep adapter resolution deterministic and offline-safe. Rich metadata
+        // is loaded by PlayerFragment after navigation; never block home analysis
+        // on a synchronous oEmbed request.
+        val metadata = VideoMetadata(
+            title = "YouTube Video ($videoId)",
+            thumbnailUrl = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg",
+            platform = Platform.YOUTUBE,
+            sourceUrl = url
+        )
         // This is an app action, not a direct media URL. HomeFragment routes it
         // to PlayerFragment, which opens the yt-dlp quality picker and WorkManager.
         return ResolveResult.Success(
