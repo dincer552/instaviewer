@@ -34,6 +34,8 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.workDataOf
 import com.dincer552.instaviewer.downloader.InstagramDownloadWorker
+import com.dincer552.instaviewer.downloader.YtDlnisDownloadWorker
+import com.dincer552.instaviewer.downloader.YtDlnisEngine
 import com.dincer552.instaviewer.R
 import com.dincer552.instaviewer.BuildConfig
 import com.dincer552.instaviewer.util.LinkValidator
@@ -736,7 +738,7 @@ class PlayerFragment : Fragment() {
         DiagnosticsLog.add(appContext, "YOUTUBE_FORMATS_REQUEST", "yt-dlp inspect başladı; " + DiagnosticsLog.safeUrl(url))
         viewLifecycleOwner.lifecycleScope.launch {
             try {
-                val video = com.dincer552.instaviewer.downloader.YouTubeDownloadEngine.inspect(appContext, url)
+                val video = YtDlnisEngine.inspect(appContext, url)
                 if (!isAdded) return@launch
                 val details = buildString {
                     append(video.title)
@@ -779,7 +781,7 @@ class PlayerFragment : Fragment() {
     private fun enqueueYouTubeDownload(
         url: String,
         title: String,
-        choice: com.dincer552.instaviewer.downloader.YouTubeDownloadEngine.Choice
+        choice: YtDlnisEngine.Choice
     ) {
         val context = requireContext()
         val prefs = context.getSharedPreferences("instaviewer_settings", Context.MODE_PRIVATE)
@@ -787,12 +789,12 @@ class PlayerFragment : Fragment() {
         val constraints = Constraints.Builder()
             .setRequiredNetworkType(if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED)
             .build()
-        val request = OneTimeWorkRequestBuilder<com.dincer552.instaviewer.downloader.YouTubeDownloadWorker>()
+        val request = OneTimeWorkRequestBuilder<YtDlnisDownloadWorker>()
             .setInputData(workDataOf(
-                com.dincer552.instaviewer.downloader.YouTubeDownloadWorker.KEY_URL to url,
-                com.dincer552.instaviewer.downloader.YouTubeDownloadWorker.KEY_FORMAT to choice.formatSelector,
-                com.dincer552.instaviewer.downloader.YouTubeDownloadWorker.KEY_AUDIO_ONLY to choice.audioOnly,
-                com.dincer552.instaviewer.downloader.YouTubeDownloadWorker.KEY_TITLE to title
+                YtDlnisDownloadWorker.KEY_URL to url,
+                YtDlnisDownloadWorker.KEY_FORMAT to choice.formatSelector,
+                YtDlnisDownloadWorker.KEY_AUDIO_ONLY to choice.audioOnly,
+                YtDlnisDownloadWorker.KEY_TITLE to title
             ))
             .setConstraints(constraints)
             .addTag("youtube-download")

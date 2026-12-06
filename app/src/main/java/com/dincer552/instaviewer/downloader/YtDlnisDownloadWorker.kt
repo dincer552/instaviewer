@@ -13,7 +13,6 @@ import androidx.core.app.NotificationCompat
 import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
-import androidx.work.WorkManager
 import com.dincer552.instaviewer.util.DiagnosticsLog
 import com.yausername.youtubedl_android.YoutubeDL
 import kotlinx.coroutines.CancellationException
@@ -22,9 +21,18 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.runInterruptible
 import java.io.File
 
-class YouTubeDownloadWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+/**
+ * YTDLnis-based background download worker for InstaViewer.
+ *
+ * Mirrors the YTDLnis DownloadWorker / YTDLPCoroutineWorker pattern:
+ * foreground notification, progress reporting, cancellation via
+ * runInterruptible, FFmpeg merge, MP3 extraction, MediaStore publishing
+ * to Downloads/InstaViewer.
+ */
+class YtDlnisDownloadWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     private val notificationManager = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
     private val notificationId = id.hashCode()
+    private const val CHANNEL_ID = "ytdlnis_downloads"
 
     override suspend fun doWork(): Result {
         val url = inputData.getString(KEY_URL) ?: return Result.failure()
@@ -34,7 +42,7 @@ class YouTubeDownloadWorker(context: Context, params: WorkerParameters) : Corout
         val preferences = applicationContext.getSharedPreferences("instaviewer_settings", Context.MODE_PRIVATE)
         val wifiOnly = preferences.getBoolean("wifi_only", false)
 
-        DiagnosticsLog.add(applicationContext, "YOUTUBE_YTDLP_WORKER_START",
+        DiagnosticsLog.add(applicationContext, "YTDLNIS_WORKER_START",
             "workId=$id; audioOnly=$audioOnly; format=$selector; wifiOnly=$wifiOnly; url=${DiagnosticsLog.safeUrl(url)}")
 
         return try {
@@ -43,18 +51,18 @@ class YouTubeDownloadWorker(context: Context, params: WorkerParameters) : Corout
             // published to MediaStore so it appears in Downloads/InstaViewer and in the app.
             val stagingRoot = applicationContext.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
                 ?: applicationContext.cacheDir
-            val outputDirectory = File(stagingRoot, "youtube-$id")
+            val outputDirectory = File(stagingRoot, "ytdlnis-$id")
             if (!outputDirectory.exists() && !outputDirectory.mkdirs()) {
                 throw IllegalStateException("Geçici indirme klasörü oluşturulamadı")
             }
 
-            YouTubeDownloadEngine.initialize(applicationContext)
-            YouTubeDownloadEngine.ensureUpToDate(applicationContext)
+            YtDlnisEngine.initialize(applicationContext)
+            YtDlnisEngine.ensureUpToDate(applicationContext)
             createNotificationChannel()
             setForeground(createForegroundInfo("YouTube indirmesi hazırlanıyor", 0))
 
-            val choice = YouTubeDownloadEngine.Choice(if (audioOnly) "MP3" else "Video", selector, audioOnly)
-            val request = YouTubeDownloadEngine.buildRequest(url, choice, outputDirectory.absolutePath)
+            val choice = YtDlnisEngine.Choice(if (audioOnly) "MP3" else "Video", selector, audioOnly)
+            val request = YtDlnisEngine.buildRequest(url, choice, outputDirectory.absolutePath)
             var lastPercent = -1
             val response = runInterruptible(Dispatchers.IO) {
                 YoutubeDL.getInstance().execute(request, id.toString(), false) { progress, eta, line ->
@@ -63,7 +71,7 @@ class YouTubeDownloadWorker(context: Context, params: WorkerParameters) : Corout
                         lastPercent = percent
                         val detail = line?.take(150) ?: "İndiriliyor"
                         notificationManager.notify(notificationId, buildNotification("$detail · ETA ${eta}s", percent, true))
-                        DiagnosticsLog.add(applicationContext, "YOUTUBE_YTDLP_PROGRESS",
+                        DiagnosticsLog.add(applicationContext, "YTDLNIS_PROGRESS",
                             "workId=$id; progress=$percent; etaSeconds=$eta; line=${detail.replace('\n', ' ')}")
                     }
                 }
@@ -84,85 +92,51 @@ class YouTubeDownloadWorker(context: Context, params: WorkerParameters) : Corout
             outputDirectory.deleteRecursively()
 
             notificationManager.notify(notificationId, buildNotification("İndirme tamamlandı · İndirilenler/InstaViewer", 100, false))
-            DiagnosticsLog.add(applicationContext, "YOUTUBE_YTDLP_COMPLETED",
+            DiagnosticsLog.add(applicationContext, "YTDLNIS_COMPLETED",
                 "workId=$id; exit=${response.exitCode}; outputFound=true; uri=$publishedUri; bytes=$fileSize; title=${title.take(120)}; elapsedMs=${response.elapsedTime}")
             Result.success()
-        } catch (cancelled: CancellationException) {
-            runCatching { YoutubeDL.getInstance().destroyProcessById(id.toString()) }
-            DiagnosticsLog.add(applicationContext, "YOUTUBE_YTDLP_CANCELLED",
-                "workId=$id; yt-dlp process cancellation requested")
-            throw cancelled
-        } catch (error: Exception) {
-            DiagnosticsLog.add(applicationContext, "YOUTUBE_YTDLP_FAILED",
-                "workId=$id; ${error.javaClass.simpleName}: ${error.message}", error)
-            notificationManager.notify(notificationId, buildNotification("İndirme başarısız: ${error.message?.take(100) ?: "bilinmeyen hata"}", 0, false))
+        } catch (e: CancellationException) {
+            DiagnosticsLog.add(applicationContext, "YTDLNIS_CANCELLED", "workId=$id; url=${DiagnosticsLog.safeUrl(url)}")
+            Result.failure()
+        } catch (e: Exception) {
+            DiagnosticsLog.add(applicationContext, "YTDLNIS_ERROR", "workId=$id; ${e.javaClass.simpleName}: ${e.message ?: "bilinmeyen hata"}", e)
             Result.failure()
         }
     }
 
-    private fun findOutputFile(stdout: String, directory: File): File? {
-        val printedPath = stdout.lineSequence()
-            .map { it.trim().trim('"') }
-            .map { File(it) }
-            .lastOrNull { it.isFile && it.length() > 0L }
-        return printedPath ?: directory.walkTopDown()
-            .filter { it.isFile && it.length() > 0L }
-            .maxByOrNull { it.lastModified() }
+    private fun findOutputFile(rawOutput: String, stagingDir: File): File? {
+        // yt-dlp prints "after_move:filepath" → /path/to/file.ext
+        val marker = "after_move:filepath"
+        val idx = rawOutput.lastIndexOf(marker)
+        if (idx >= 0) {
+            val path = rawOutput.substring(idx + marker.length).trim()
+            val f = File(path)
+            if (f.isFile) return f
+        }
+        // Fallback: newest file in staging dir
+        val files = stagingDir.listFiles()?.filter { it.isFile }?.sortedByDescending { it.lastModified() }
+        return files?.firstOrNull()
     }
 
-    private fun publishToDownloads(source: File): Uri {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val resolver = applicationContext.contentResolver
-            val values = ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, source.name)
-                put(MediaStore.MediaColumns.MIME_TYPE, mimeTypeFor(source))
-                put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/InstaViewer/")
-                put(MediaStore.MediaColumns.IS_PENDING, 1)
-            }
-            val destination = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-                ?: throw IllegalStateException("İndirilenler klasörüne MediaStore kaydı açılamadı")
-            try {
-                val output = resolver.openOutputStream(destination, "w")
-                    ?: throw IllegalStateException("İndirilenler dosyası yazmaya açılamadı")
-                output.use { stream ->
-                    source.inputStream().use { input -> input.copyTo(stream) }
-                }
-                val publishValues = ContentValues().apply {
-                    put(MediaStore.MediaColumns.IS_PENDING, 0)
-                }
-                if (resolver.update(destination, publishValues, null, null) <= 0) {
-                    throw IllegalStateException("İndirilen dosya MediaStore'a yayımlanamadı")
-                }
-                source.delete()
-                return destination
-            } catch (error: Exception) {
-                resolver.delete(destination, null, null)
-                throw error
-            }
-        }
-
-        val publicDirectory = File(
-            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-            "InstaViewer"
-        )
-        if (!publicDirectory.exists() && !publicDirectory.mkdirs()) {
+    @Suppress("DEPRECATION")
+    private fun publishToDownloads(outputFile: File): Uri {
+        val context = applicationContext
+        val relative = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        val targetDir = File(relative, "InstaViewer")
+        if (!targetDir.exists() && !targetDir.mkdirs()) {
             throw IllegalStateException("İndirilenler/InstaViewer klasörü oluşturulamadı")
         }
-        var target = File(publicDirectory, source.name)
-        var suffix = 1
-        while (target.exists()) {
-            val renamed = if (source.extension.isBlank()) {
-                "${source.nameWithoutExtension} ($suffix)"
-            } else {
-                "${source.nameWithoutExtension} ($suffix).${source.extension}"
-            }
-            target = File(publicDirectory, renamed)
-            suffix++
+        val target = File(targetDir, outputFile.name)
+        outputFile.copyTo(target, overwrite = true)
+
+        val values = ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, target.name)
+            put(MediaStore.Downloads.MIME_TYPE, mimeTypeFor(target))
+            put(MediaStore.Downloads.SIZE, target.length())
+            put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + File.separator + "InstaViewer")
         }
-        source.copyTo(target, overwrite = false)
-        android.media.MediaScannerConnection.scanFile(applicationContext, arrayOf(target.absolutePath), null, null)
-        source.delete()
-        return Uri.fromFile(target)
+        return context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            ?: Uri.fromFile(target)
     }
 
     private fun mimeTypeFor(file: File): String = when (file.extension.lowercase()) {
@@ -199,7 +173,7 @@ class YouTubeDownloadWorker(context: Context, params: WorkerParameters) : Corout
             builder.addAction(
                 android.R.drawable.ic_menu_close_clear_cancel,
                 "İptal",
-                WorkManager.getInstance(applicationContext).createCancelPendingIntent(id)
+                androidx.work.WorkManager.getInstance(applicationContext).createCancelPendingIntent(id)
             )
         }
         return builder.build()
@@ -207,17 +181,13 @@ class YouTubeDownloadWorker(context: Context, params: WorkerParameters) : Corout
 
     private fun createForegroundInfo(text: String, progress: Int): ForegroundInfo {
         val notification = buildNotification(text, progress, true)
-        // The merged manifest declares SystemForegroundService as dataSync.
-        // Use WorkManager's two-argument info so lint does not mis-diagnose the
-        // library-owned SystemForegroundService declaration.
         return ForegroundInfo(notificationId, notification)
     }
 
     companion object {
-        const val KEY_URL = "youtube_url"
-        const val KEY_FORMAT = "youtube_format"
-        const val KEY_AUDIO_ONLY = "youtube_audio_only"
-        const val KEY_TITLE = "youtube_title"
-        private const val CHANNEL_ID = "youtube_downloads"
+        const val KEY_URL = "ytdlnis_url"
+        const val KEY_FORMAT = "ytdlnis_format"
+        const val KEY_AUDIO_ONLY = "ytdlnis_audio_only"
+        const val KEY_TITLE = "ytdlnis_title"
     }
 }

@@ -12,16 +12,20 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
- * App-facing yt-dlp bridge. The native Python/yt-dlp/QuickJS runtime and FFmpeg
- * are initialized by the upstream GPL-3.0 Android wrapper.
+ * YTDLnis-based YouTube download engine for InstaViewer.
+ *
+ * Mirrors the YTDLnis architecture (yt-dlp + Python + FFmpeg runtime,
+ * format extraction, update mechanism) while using the same
+ * youtubedl-android:0.18.1 / ffmpeg:0.18.1 dependency already declared
+ * by InstaViewer's build.gradle.kts.
  */
-object YouTubeDownloadEngine {
+object YtDlnisEngine {
     data class Choice(val label: String, val formatSelector: String, val audioOnly: Boolean = false)
     data class VideoOptions(val title: String, val uploader: String?, val durationSeconds: Long, val choices: List<Choice>)
 
     @Volatile private var initialized = false
     private val updateMutex = Mutex()
-    private const val PREFS_NAME = "instaviewer_ytdlp"
+    private const val PREFS_NAME = "instaviewer_ytdlnis"
     private const val KEY_LAST_UPDATE_CHECK = "last_update_check"
     private const val UPDATE_CHECK_INTERVAL_MS = 24L * 60L * 60L * 1000L
 
@@ -48,11 +52,11 @@ object YouTubeDownloadEngine {
         if (!ffmpegLibcxx.isFile || ffmpegLibcxx.length() != packagedLibcxx.length()) {
             packagedLibcxx.copyTo(ffmpegLibcxx, overwrite = true)
         }
-        DiagnosticsLog.add(appContext, "YOUTUBE_FFMPEG_CXX_RUNTIME",
+        DiagnosticsLog.add(appContext, "YTDLNIS_FFMPEG_CXX_RUNTIME",
             "bundled=true; bytes=${ffmpegLibcxx.length()}")
 
         initialized = true
-        DiagnosticsLog.add(appContext, "YOUTUBE_RUNTIME_INITIALIZED",
+        DiagnosticsLog.add(appContext, "YTDLNIS_RUNTIME_INITIALIZED",
             "yt-dlp Android runtime and FFmpeg initialized; version=${YoutubeDL.getInstance().versionName(appContext)}")
     }
 
@@ -74,12 +78,11 @@ object YouTubeDownloadEngine {
                     YoutubeDL.getInstance().updateYoutubeDL(appContext, YoutubeDL.UpdateChannel.STABLE)
                 }
                 preferences.edit().putLong(KEY_LAST_UPDATE_CHECK, now).apply()
-                DiagnosticsLog.add(appContext, "YOUTUBE_YTDLP_UPDATE_CHECK",
+                DiagnosticsLog.add(appContext, "YTDLNIS_YTDLP_UPDATE_CHECK",
                     "status=$status; version=${YoutubeDL.getInstance().versionName(appContext)}")
             } catch (error: Exception) {
-                // Limit retries to avoid delaying each video inspection when GitHub is unavailable.
                 preferences.edit().putLong(KEY_LAST_UPDATE_CHECK, now - UPDATE_CHECK_INTERVAL_MS + 60L * 60L * 1000L).apply()
-                DiagnosticsLog.add(appContext, "YOUTUBE_YTDLP_UPDATE_FAILED",
+                DiagnosticsLog.add(appContext, "YTDLNIS_YTDLP_UPDATE_FAILED",
                     "Keeping bundled yt-dlp; ${error.javaClass.simpleName}: ${error.message}", error)
             }
         }
@@ -94,7 +97,7 @@ object YouTubeDownloadEngine {
         appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit().putLong(KEY_LAST_UPDATE_CHECK, System.currentTimeMillis()).apply()
         val version = YoutubeDL.getInstance().versionName(appContext) ?: "bilinmiyor"
-        DiagnosticsLog.add(appContext, "YOUTUBE_YTDLP_MANUAL_UPDATE",
+        DiagnosticsLog.add(appContext, "YTDLNIS_YTDLP_MANUAL_UPDATE",
             "status=$status; version=$version")
         "yt-dlp $version · $status"
     }

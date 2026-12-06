@@ -22,6 +22,7 @@ import com.dincer552.instaviewer.R
 import androidx.fragment.app.Fragment
 import com.dincer552.instaviewer.util.DiagnosticsLog
 import com.dincer552.instaviewer.util.VmLogSender
+import com.dincer552.instaviewer.downloader.YtDlnisEngine
 
 class SettingsFragment : Fragment() {
     private val prefs by lazy { requireContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
@@ -57,7 +58,7 @@ class SettingsFragment : Fragment() {
             Toast.makeText(appContext, "yt-dlp güncelleniyor…", Toast.LENGTH_SHORT).show()
             viewLifecycleOwner.lifecycleScope.launch {
                 runCatching {
-                    com.dincer552.instaviewer.downloader.YouTubeDownloadEngine.updateNow(appContext)
+                    YtDlnisEngine.updateNow(appContext)
                 }.onSuccess { result ->
                     if (isAdded) Toast.makeText(appContext, result, Toast.LENGTH_LONG).show()
                 }.onFailure { error ->

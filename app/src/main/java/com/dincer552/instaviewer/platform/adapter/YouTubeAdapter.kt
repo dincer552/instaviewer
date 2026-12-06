@@ -13,7 +13,7 @@ import kotlin.runCatching
  * Synchronous platform adapter for YouTube link recognition and public metadata.
  *
  * The interactive download flow is intentionally handled by the separate
- * YouTubeDownloadEngine/YouTubeDownloadWorker pipeline, which runs yt-dlp
+ * YtDlnisEngine/YtDlnisDownloadWorker pipeline, which runs yt-dlp
  * asynchronously and does not block this adapter's synchronous contract.
  * Playback remains on the official YouTube IFrame player.
  */
