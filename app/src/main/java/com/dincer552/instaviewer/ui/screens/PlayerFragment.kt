@@ -92,11 +92,12 @@ class PlayerFragment : Fragment() {
         optionsButton?.setOnClickListener { showDownloadOptions() }
         favoriteButton = Button(requireContext()).apply {
             text = "♡"
-            textSize = 23f
+            textSize = 18f
             contentDescription = "Favorilere ekle"
-            setTextColor(android.graphics.Color.WHITE)
+            setTextColor(androidx.core.content.ContextCompat.getColor(requireContext(), R.color.colorSecondary))
             background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(0x99000000.toInt())
+                setColor(androidx.core.content.ContextCompat.getColor(requireContext(), R.color.amoledPanel))
+                setStroke((1.5f * resources.displayMetrics.density).toInt(), androidx.core.content.ContextCompat.getColor(requireContext(), R.color.colorSecondary))
                 cornerRadius = 24f
             }
             setOnClickListener { toggleFavorite() }
