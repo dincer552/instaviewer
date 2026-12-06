@@ -59,6 +59,17 @@ class PlatformAdapterTest {
     }
 
     @Test
+    fun youtubeAdapterRoutesDownloadsToYtDlpInsteadOfFakeOfficialLink() {
+        val result = YouTubeAdapter().resolve("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
+        assertTrue(result is ResolveResult.Success)
+        val quality = (result as ResolveResult.Success).qualities.single()
+        assertEquals("youtube_ytdlp", quality.id)
+        assertFalse(quality.isExternalAction)
+        assertEquals("application/x-youtube-dl", quality.mimeType)
+        assertEquals("https://www.youtube.com/watch?v=dQw4w9WgXcQ", quality.url)
+    }
+
+    @Test
     fun youtubeVideoIdExtraction() {
         val adapter = YouTubeAdapter()
         assertEquals("dQw4w9WgXcQ", adapter.extractVideoId("https://www.youtube.com/watch?v=dQw4w9WgXcQ"))
