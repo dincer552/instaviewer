@@ -225,6 +225,23 @@ class HomeFragment : Fragment() {
         val url = LinkValidator.extractUrl(input) ?: input
         
         selectedQuality?.let { quality ->
+            if (quality.id == "youtube_ytdlp") {
+                try {
+                    val bundle = android.os.Bundle().apply {
+                        putString("url", url)
+                        putBoolean("start_youtube_download", true)
+                    }
+                    DiagnosticsLog.add(requireContext(), "HOME_YOUTUBE_DOWNLOAD_ROUTE",
+                        "YouTube request delegated to yt-dlp quality picker; ${DiagnosticsLog.safeUrl(url)}")
+                    findNavController().navigate(R.id.action_navigation_home_to_player, bundle)
+                } catch (error: Exception) {
+                    DiagnosticsLog.add(requireContext(), "HOME_YOUTUBE_DOWNLOAD_ROUTE_ERROR",
+                        "yt-dlp ekranına geçilemedi", error)
+                    showStatus("YouTube indirme ekranı açılamadı.")
+                }
+                return@let
+            }
+
             if (quality.isExternalAction) {
                 val target = android.net.Uri.parse(quality.url)
                 if (target.scheme != "https" || target.host.isNullOrBlank()) {
