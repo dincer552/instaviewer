@@ -279,7 +279,7 @@ class DownloadsFragment : Fragment() {
             card.addView(TextView(context).apply {
                 text = progressLabel
                 textSize = 11f
-                setTextColor(Color.LTGRAY)
+                setTextColor(ContextCompat.getColor(requireContext(), R.color.textSecondary))
                 setPadding(0, 5.dp(), 0, 2.dp())
             })
         } else if (row.status == DownloadManager.STATUS_FAILED) {
@@ -300,7 +300,7 @@ class DownloadsFragment : Fragment() {
             actions.addView(actionText("Devam Et", true, ContextCompat.getColor(context, R.color.colorSecondary)) { resumeDownload(row) })
         } else if (row.status == DownloadManager.STATUS_RUNNING || row.status == DownloadManager.STATUS_PENDING ||
             row.status == DownloadManager.STATUS_PAUSED) {
-            actions.addView(actionText("Durdur", true, Color.rgb(245, 175, 85)) { stopDownload(row) })
+            actions.addView(actionText("Durdur", true, ContextCompat.getColor(context, R.color.colorPrimary)) { stopDownload(row) })
         }
         actions.addView(actionText("Oynat", row.status == DownloadManager.STATUS_SUCCESSFUL) {
             if (row.status == DownloadManager.STATUS_SUCCESSFUL) openDownloadedFile(row)
@@ -311,7 +311,7 @@ class DownloadsFragment : Fragment() {
         return card
     }
 
-    private fun actionText(label: String, enabled: Boolean, color: Int = ContextCompat.getColor(context, R.color.colorSecondary), onClick: () -> Unit): TextView {
+    private fun actionText(label: String, enabled: Boolean, color: Int = Color.rgb(34, 211, 238), onClick: () -> Unit): TextView {
         return TextView(requireContext()).apply {
             text = label
             textSize = 12f
@@ -339,7 +339,7 @@ class DownloadsFragment : Fragment() {
         DownloadManager.STATUS_PENDING -> Color.rgb(245, 195, 90)
         DownloadManager.STATUS_PAUSED -> Color.rgb(245, 175, 85)
         DownloadManager.STATUS_FAILED -> Color.rgb(255, 125, 125)
-        else -> Color.LTGRAY
+        else -> ContextCompat.getColor(requireContext(), R.color.textSecondary)
     }
 
     private fun failureReason(reason: Int): String = when (reason) {
