@@ -32,7 +32,6 @@ import java.io.File
 class YtDlnisDownloadWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     private val notificationManager = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
     private val notificationId = id.hashCode()
-    private const val CHANNEL_ID = "ytdlnis_downloads"
 
     override suspend fun doWork(): Result {
         val url = inputData.getString(KEY_URL) ?: return Result.failure()
@@ -185,6 +184,7 @@ class YtDlnisDownloadWorker(context: Context, params: WorkerParameters) : Corout
     }
 
     companion object {
+        private const val CHANNEL_ID = "ytdlnis_downloads"
         const val KEY_URL = "ytdlnis_url"
         const val KEY_FORMAT = "ytdlnis_format"
         const val KEY_AUDIO_ONLY = "ytdlnis_audio_only"
