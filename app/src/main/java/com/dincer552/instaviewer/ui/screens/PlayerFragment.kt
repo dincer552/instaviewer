@@ -31,6 +31,7 @@ import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
 import androidx.work.workDataOf
 import com.dincer552.instaviewer.downloader.InstagramDownloadWorker
@@ -797,6 +798,11 @@ class PlayerFragment : Fragment() {
                 YtDlnisDownloadWorker.KEY_TITLE to title
             ))
             .setConstraints(constraints)
+            // User taps download while the player screen is visible. Expedited work
+            // lets WorkManager promote the download immediately from this foreground
+            // interaction instead of delaying a foreground-service start until the
+            // app has moved to the background. Fall back to regular work if quota ends.
+            .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
             .addTag("youtube-download")
             .build()
         try {

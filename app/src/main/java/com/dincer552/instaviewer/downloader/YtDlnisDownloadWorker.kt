@@ -14,6 +14,7 @@ import androidx.core.app.NotificationCompat
 import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
+import androidx.work.ForegroundServiceStartNotAllowedException
 import com.dincer552.instaviewer.util.DiagnosticsLog
 import com.yausername.youtubedl_android.YoutubeDL
 import kotlinx.coroutines.CancellationException
@@ -98,6 +99,13 @@ class YtDlnisDownloadWorker(context: Context, params: WorkerParameters) : Corout
         } catch (e: CancellationException) {
             DiagnosticsLog.add(applicationContext, "YTDLNIS_CANCELLED", "workId=$id; url=${DiagnosticsLog.safeUrl(url)}")
             Result.failure()
+        } catch (e: ForegroundServiceStartNotAllowedException) {
+            // A worker resumed after the app was backgrounded can no longer promote
+            // itself to foreground on Android 12+. Keep this failure explicit: it is
+            // a scheduling/platform restriction, not a yt-dlp extraction failure.
+            DiagnosticsLog.add(applicationContext, "YTDLNIS_FOREGROUND_START_BLOCKED",
+                "workId=$id; Android rejected foreground-service promotion; retry by starting the download from the visible player screen", e)
+            Result.retry()
         } catch (e: Exception) {
             DiagnosticsLog.add(applicationContext, "YTDLNIS_ERROR", "workId=$id; ${e.javaClass.simpleName}: ${e.message ?: "bilinmeyen hata"}", e)
             Result.failure()
