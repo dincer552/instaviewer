@@ -5,14 +5,18 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.ContentValues
 import android.content.Context
+import android.content.pm.ServiceInfo
 import android.net.Uri
 import android.os.Build
+import android.media.MediaScannerConnection
 import android.os.Environment
 import android.provider.MediaStore
 import androidx.core.app.NotificationCompat
 import androidx.work.CoroutineWorker
+import androidx.work.workDataOf
 import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
+import android.app.ForegroundServiceStartNotAllowedException
 import com.dincer552.instaviewer.util.DiagnosticsLog
 import com.yausername.youtubedl_android.YoutubeDL
 import kotlinx.coroutines.CancellationException
@@ -38,6 +42,7 @@ class YtDlnisDownloadWorker(context: Context, params: WorkerParameters) : Corout
         val selector = inputData.getString(KEY_FORMAT) ?: "bestvideo+bestaudio/best"
         val audioOnly = inputData.getBoolean(KEY_AUDIO_ONLY, false)
         val title = inputData.getString(KEY_TITLE).orEmpty()
+        val choiceLabel = inputData.getString(KEY_CHOICE_LABEL).orEmpty()
         val preferences = applicationContext.getSharedPreferences("instaviewer_settings", Context.MODE_PRIVATE)
         val wifiOnly = preferences.getBoolean("wifi_only", false)
 
@@ -45,6 +50,12 @@ class YtDlnisDownloadWorker(context: Context, params: WorkerParameters) : Corout
             "workId=$id; audioOnly=$audioOnly; format=$selector; wifiOnly=$wifiOnly; url=${DiagnosticsLog.safeUrl(url)}")
 
         return try {
+            setProgress(workDataOf(
+                KEY_STAGE to "Hazırlanıyor",
+                KEY_DETAIL to "$choiceLabel için indirme bağlantısı hazırlanıyor…",
+                KEY_PROGRESS to 0,
+                KEY_CHOICE_LABEL to choiceLabel
+            ))
             // Scoped storage blocks direct writes into public Downloads on Android 10+.
             // yt-dlp writes to a private staging directory; the completed file is then
             // published to MediaStore so it appears in Downloads/InstaViewer and in the app.
@@ -59,6 +70,12 @@ class YtDlnisDownloadWorker(context: Context, params: WorkerParameters) : Corout
             YtDlnisEngine.ensureUpToDate(applicationContext)
             createNotificationChannel()
             setForeground(createForegroundInfo("YouTube indirmesi hazırlanıyor", 0))
+            setProgress(workDataOf(
+                KEY_STAGE to "İndiriliyor",
+                KEY_DETAIL to "$choiceLabel indiriliyor…",
+                KEY_PROGRESS to 0,
+                KEY_CHOICE_LABEL to choiceLabel
+            ))
 
             val choice = YtDlnisEngine.Choice(if (audioOnly) "MP3" else "Video", selector, audioOnly)
             val request = YtDlnisEngine.buildRequest(url, choice, outputDirectory.absolutePath)
@@ -68,10 +85,20 @@ class YtDlnisDownloadWorker(context: Context, params: WorkerParameters) : Corout
                     val percent = progress.toInt().coerceIn(0, 100)
                     if (percent != lastPercent) {
                         lastPercent = percent
-                        val detail = line?.take(150) ?: "İndiriliyor"
+                        val detail = line?.replace('\n', ' ')?.take(150) ?: "İndiriliyor"
+                        val converting = detail.contains("merg", true) || detail.contains("ffmpeg", true) ||
+                            detail.contains("post-process", true) || detail.contains("convert", true)
+                        val stage = if (converting) "Dönüştürülüyor" else "İndiriliyor"
                         notificationManager.notify(notificationId, buildNotification("$detail · ETA ${eta}s", percent, true))
+                        setProgressAsync(workDataOf(
+                            KEY_STAGE to stage,
+                            KEY_DETAIL to detail,
+                            KEY_PROGRESS to percent,
+                            KEY_ETA_SECONDS to eta.toLong(),
+                            KEY_CHOICE_LABEL to choiceLabel
+                        ))
                         DiagnosticsLog.add(applicationContext, "YTDLNIS_PROGRESS",
-                            "workId=$id; progress=$percent; etaSeconds=$eta; line=${detail.replace('\n', ' ')}")
+                            "workId=$id; progress=$percent; etaSeconds=$eta; line=${detail}")
                     }
                 }
             }
@@ -87,8 +114,20 @@ class YtDlnisDownloadWorker(context: Context, params: WorkerParameters) : Corout
                 throw IllegalStateException("İndirilen dosya boş; YouTube çıktısı geçersiz.")
             }
 
+            setProgress(workDataOf(
+                KEY_STAGE to "Kaydediliyor",
+                KEY_DETAIL to "Video dosyası İndirilenler/InstaViewer klasörüne aktarılıyor…",
+                KEY_PROGRESS to 98,
+                KEY_CHOICE_LABEL to choiceLabel
+            ))
             val publishedUri = withContext(Dispatchers.IO) { publishToDownloads(outputFile) }
             outputDirectory.deleteRecursively()
+            setProgress(workDataOf(
+                KEY_STAGE to "Tamamlandı",
+                KEY_DETAIL to "Dosya İndirilenler/InstaViewer klasörüne kaydedildi.",
+                KEY_PROGRESS to 100,
+                KEY_CHOICE_LABEL to choiceLabel
+            ))
 
             notificationManager.notify(notificationId, buildNotification("İndirme tamamlandı · İndirilenler/InstaViewer", 100, false))
             DiagnosticsLog.add(applicationContext, "YTDLNIS_COMPLETED",
@@ -97,9 +136,24 @@ class YtDlnisDownloadWorker(context: Context, params: WorkerParameters) : Corout
         } catch (e: CancellationException) {
             DiagnosticsLog.add(applicationContext, "YTDLNIS_CANCELLED", "workId=$id; url=${DiagnosticsLog.safeUrl(url)}")
             Result.failure()
+        } catch (e: ForegroundServiceStartNotAllowedException) {
+            // A worker resumed after the app was backgrounded can no longer promote
+            // itself to foreground on Android 12+. Surface the reason while WorkManager retries.
+            val reason = "Android indirme servisini arka planda başlatmaya izin vermedi; işlem yeniden denenecek."
+            setProgressAsync(workDataOf(
+                KEY_STAGE to "Yeniden deneniyor",
+                KEY_DETAIL to reason,
+                KEY_PROGRESS to 0,
+                KEY_CHOICE_LABEL to choiceLabel,
+                KEY_ERROR to reason
+            ))
+            DiagnosticsLog.add(applicationContext, "YTDLNIS_FOREGROUND_START_BLOCKED",
+                "workId=$id; $reason", e)
+            Result.retry()
         } catch (e: Exception) {
-            DiagnosticsLog.add(applicationContext, "YTDLNIS_ERROR", "workId=$id; ${e.javaClass.simpleName}: ${e.message ?: "bilinmeyen hata"}", e)
-            Result.failure()
+            val reason = "${e.javaClass.simpleName}: ${e.message ?: "bilinmeyen hata"}".take(700)
+            DiagnosticsLog.add(applicationContext, "YTDLNIS_ERROR", "workId=$id; $reason", e)
+            Result.failure(workDataOf(KEY_ERROR to reason))
         }
     }
 
@@ -120,22 +174,42 @@ class YtDlnisDownloadWorker(context: Context, params: WorkerParameters) : Corout
     @Suppress("DEPRECATION")
     private fun publishToDownloads(outputFile: File): Uri {
         val context = applicationContext
-        val relative = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-        val targetDir = File(relative, "InstaViewer")
+        val mimeType = mimeTypeFor(outputFile)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, outputFile.name)
+                put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
+                put(MediaStore.MediaColumns.RELATIVE_PATH,
+                    Environment.DIRECTORY_DOWNLOADS + File.separator + "InstaViewer")
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val resolver = context.contentResolver
+            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: throw IllegalStateException("İndirilenler/InstaViewer için MediaStore kaydı oluşturulamadı")
+            try {
+                resolver.openOutputStream(uri, "w")?.use { destination ->
+                    outputFile.inputStream().use { source -> source.copyTo(destination) }
+                } ?: throw IllegalStateException("İndirilen dosya için yazma akışı açılamadı")
+                val publishValues = ContentValues().apply {
+                    put(MediaStore.MediaColumns.IS_PENDING, 0)
+                }
+                resolver.update(uri, publishValues, null, null)
+                return uri
+            } catch (error: Exception) {
+                resolver.delete(uri, null, null)
+                throw error
+            }
+        }
+
+        val downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        val targetDir = File(downloads, "InstaViewer")
         if (!targetDir.exists() && !targetDir.mkdirs()) {
             throw IllegalStateException("İndirilenler/InstaViewer klasörü oluşturulamadı")
         }
         val target = File(targetDir, outputFile.name)
         outputFile.copyTo(target, overwrite = true)
-
-        val values = ContentValues().apply {
-            put(MediaStore.Downloads.DISPLAY_NAME, target.name)
-            put(MediaStore.Downloads.MIME_TYPE, mimeTypeFor(target))
-            put(MediaStore.Downloads.SIZE, target.length())
-            put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + File.separator + "InstaViewer")
-        }
-        return context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-            ?: Uri.fromFile(target)
+        MediaScannerConnection.scanFile(context, arrayOf(target.absolutePath), arrayOf(mimeType), null)
+        return Uri.fromFile(target)
     }
 
     private fun mimeTypeFor(file: File): String = when (file.extension.lowercase()) {
@@ -180,7 +254,15 @@ class YtDlnisDownloadWorker(context: Context, params: WorkerParameters) : Corout
 
     private fun createForegroundInfo(text: String, progress: Int): ForegroundInfo {
         val notification = buildNotification(text, progress, true)
-        return ForegroundInfo(notificationId, notification)
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ForegroundInfo(
+                notificationId,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            )
+        } else {
+            ForegroundInfo(notificationId, notification)
+        }
     }
 
     companion object {
@@ -189,5 +271,11 @@ class YtDlnisDownloadWorker(context: Context, params: WorkerParameters) : Corout
         const val KEY_FORMAT = "ytdlnis_format"
         const val KEY_AUDIO_ONLY = "ytdlnis_audio_only"
         const val KEY_TITLE = "ytdlnis_title"
+        const val KEY_CHOICE_LABEL = "ytdlnis_choice_label"
+        const val KEY_STAGE = "ytdlnis_stage"
+        const val KEY_DETAIL = "ytdlnis_detail"
+        const val KEY_PROGRESS = "ytdlnis_progress"
+        const val KEY_ETA_SECONDS = "ytdlnis_eta_seconds"
+        const val KEY_ERROR = "ytdlnis_error"
     }
 }

@@ -41,9 +41,11 @@ object VmLogSender {
                     connectTimeout = 15_000
                     readTimeout = 30_000
                     doOutput = true
+                    instanceFollowRedirects = false
                     setRequestProperty("Content-Type", "application/json; charset=utf-8")
                     setRequestProperty("Accept", "application/json")
                     setRequestProperty("X-Diagnostics-App", appId)
+                    setRequestProperty("User-Agent", "InstaViewer-Diagnostics/1.0")
                     setFixedLengthStreamingMode(body.size)
                 }
                 try {
@@ -52,9 +54,13 @@ object VmLogSender {
                     val responseText = (if (code in 200..299) connection.inputStream else connection.errorStream)
                         ?.bufferedReader()?.use { it.readText() }.orEmpty()
                     if (code !in 200..299) {
-                        throw IllegalStateException("VM HTTP $code: " + responseText.take(300))
+                        val detail = responseText
+                            .replace(Regex("(?i)(token|secret|password|api[_-]?key)\\s*[:=]\\s*[^,}\\s]+"), "$1=<redacted>")
+                            .take(300)
+                        throw IllegalStateException("VM HTTP $code: " + detail)
                     }
                     val accepted = JSONObject(responseText).optInt("accepted_events", 0)
+                    check(accepted > 0) { "VM returned success but accepted_events=0" }
                     accepted
                 } finally {
                     connection.disconnect()
