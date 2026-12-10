@@ -3,10 +3,13 @@ package com.dincer552.instaviewer.ui.screens
 import android.app.DownloadManager
 import android.app.PictureInPictureParams
 import android.content.Context
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
+import android.provider.DocumentsContract
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -18,6 +21,8 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ImageButton
 import android.widget.TextView
 import android.widget.Toast
@@ -33,6 +38,7 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
+import androidx.work.WorkInfo
 import androidx.work.workDataOf
 import com.dincer552.instaviewer.downloader.InstagramDownloadWorker
 import com.dincer552.instaviewer.downloader.YtDlnisDownloadWorker
@@ -70,14 +76,34 @@ class PlayerFragment : Fragment() {
     private var isFavorite = false
     private var youtubeFallbackButton: Button? = null
     private var metadataText: TextView? = null
+    private var statusDetailText: TextView? = null
+    private var statusProgress: ProgressBar? = null
+    private var downloadOptionsSection: View? = null
+    private var downloadChoicesContainer: LinearLayout? = null
+    private var videoTabButton: Button? = null
+    private var audioTabButton: Button? = null
+    private var folderButton: Button? = null
+    private var retryOptionsButton: Button? = null
+    private var youtubeOptions: YtDlnisEngine.VideoOptions? = null
+    private var showingAudioChoices = false
+    private var activeYouTubeWorkId: java.util.UUID? = null
+    private var pendingYouTubeChoiceLabel: String? = null
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
         val root = inflater.inflate(R.layout.fragment_player, container, false)
-        rootContainer = root as? ViewGroup
+        rootContainer = root.findViewById(R.id.media_player_container)
         playerView = root.findViewById(R.id.player_view)
         pipButton = root.findViewById(R.id.pip_button)
         statusText = root.findViewById(R.id.player_status)
         metadataText = root.findViewById(R.id.media_metadata)
+        statusDetailText = root.findViewById(R.id.player_status_detail)
+        statusProgress = root.findViewById(R.id.download_progress)
+        downloadOptionsSection = root.findViewById(R.id.download_options_section)
+        downloadChoicesContainer = root.findViewById(R.id.download_choices_container)
+        videoTabButton = root.findViewById(R.id.download_video_tab)
+        audioTabButton = root.findViewById(R.id.download_audio_tab)
+        folderButton = root.findViewById(R.id.download_folder_button)
+        retryOptionsButton = root.findViewById(R.id.download_retry_button)
         optionsButton = root.findViewById(R.id.options_button)
         currentUrl = LinkValidator.normalizeUrl(arguments?.getString("url").orEmpty())
         val url = currentUrl
@@ -93,6 +119,10 @@ class PlayerFragment : Fragment() {
         DiagnosticsLog.add(requireContext(), "PLAYER_START",
             "Platform=$currentPlatform; ${DiagnosticsLog.safeUrl(url)}; autoPlay=${settings.getBoolean("auto_play", true)}; controls=${settings.getBoolean("show_controls", true)}; quality=${settings.getString("download_quality", "Otomatik")}; wifiOnly=${settings.getBoolean("wifi_only", false)}; roaming=${settings.getBoolean("allow_roaming", false)}; notifications=${settings.getBoolean("download_notifications", true)}")
         optionsButton?.setOnClickListener { showDownloadOptions() }
+        videoTabButton?.setOnClickListener { showingAudioChoices = false; renderYouTubeChoices() }
+        audioTabButton?.setOnClickListener { showingAudioChoices = true; renderYouTubeChoices() }
+        folderButton?.setOnClickListener { openDownloadFolder() }
+        retryOptionsButton?.setOnClickListener { currentUrl?.let { showYouTubeDownloadOptions(it) } }
         favoriteButton = Button(requireContext()).apply {
             text = "♡"
             textSize = 18f
@@ -105,11 +135,14 @@ class PlayerFragment : Fragment() {
             }
             setOnClickListener { toggleFavorite() }
         }
-        (root as? ViewGroup)?.addView(favoriteButton, android.widget.FrameLayout.LayoutParams(
-            (48 * resources.displayMetrics.density).toInt(),
-            (48 * resources.displayMetrics.density).toInt(),
-            android.view.Gravity.TOP or android.view.Gravity.CENTER_HORIZONTAL
-        ).apply { topMargin = (10 * resources.displayMetrics.density).toInt() })
+        rootContainer?.addView(favoriteButton, android.widget.FrameLayout.LayoutParams(
+            (44 * resources.displayMetrics.density).toInt(),
+            (44 * resources.displayMetrics.density).toInt(),
+            android.view.Gravity.TOP or android.view.Gravity.END
+        ).apply {
+            topMargin = (10 * resources.displayMetrics.density).toInt()
+            marginEnd = (10 * resources.displayMetrics.density).toInt()
+        })
         loadFavoriteState()
         when (currentPlatform) {
             "Direct Media" -> startDirectMedia(url)
@@ -121,9 +154,12 @@ class PlayerFragment : Fragment() {
         }
         root.post {
             loadPlatformMetadata(url)
-            if (currentPlatform == "YouTube" &&
-                arguments?.getBoolean("start_youtube_download", false) == true) {
+            if (currentPlatform == "YouTube") {
+                // Build the inline choices automatically; no download button overlays the video.
                 showYouTubeDownloadOptions(url)
+                observeYouTubeDownloads(url)
+            } else {
+                optionsButton?.visibility = View.VISIBLE
             }
         }
         return root
@@ -422,7 +458,7 @@ class PlayerFragment : Fragment() {
 
         val params = android.widget.FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.MATCH_PARENT,
             android.view.Gravity.TOP
         )
         rootContainer?.addView(youtubeView, 0, params)
@@ -444,7 +480,7 @@ class PlayerFragment : Fragment() {
             override fun onReady(youTubePlayer: YouTubePlayer) {
                 DiagnosticsLog.add(requireContext(), "YOUTUBE_PLAYER_READY",
                     "Library player initialized; videoId=$videoId; autoPlay=$autoPlay")
-                statusText?.visibility = View.GONE
+                if (currentPlatform != "YouTube") statusText?.visibility = View.GONE
                 if (autoPlay) {
                     youTubePlayer.loadVideo(videoId, 0f)
                 } else {
@@ -735,49 +771,193 @@ class PlayerFragment : Fragment() {
 
     private fun showYouTubeDownloadOptions(url: String) {
         val appContext = requireContext().applicationContext
-        showStatus("YouTube formatları yt-dlp ile analiz ediliyor…")
+        downloadOptionsSection?.visibility = View.VISIBLE
+        retryOptionsButton?.visibility = View.GONE
+        folderButton?.visibility = View.GONE
+        optionsButton?.visibility = View.GONE
+        youtubeOptions = null
+        downloadChoicesContainer?.removeAllViews()
+        renderStatus("Video seçenekleri aranıyor", "Bağlantı analiz ediliyor, uygun video ve ses kaliteleri alınıyor…")
         DiagnosticsLog.add(appContext, "YOUTUBE_FORMATS_REQUEST", "yt-dlp inspect başladı; " + DiagnosticsLog.safeUrl(url))
         viewLifecycleOwner.lifecycleScope.launch {
             try {
                 val video = YtDlnisEngine.inspect(appContext, url)
                 if (!isAdded) return@launch
-                val details = buildString {
-                    append(video.title)
-                    video.uploader?.let { append("\nKanal: ").append(it) }
-                    if (video.durationSeconds > 0) {
-                        val minutes = video.durationSeconds / 60
-                        val seconds = video.durationSeconds % 60
-                        append("\nSüre: ").append(String.format(java.util.Locale.ROOT, "%d:%02d", minutes, seconds))
-                    }
-                    append("\n\nİndirme kalitesini seç:")
-                }
-                // AlertDialog's message panel can suppress the choice list on some
-                // Android builds when setMessage() and setItems() are combined.
-                // Keep the metadata in the title and render the quality rows as the
-                // dialog's primary content so the user can always select a format.
-                AlertDialog.Builder(requireContext())
-                    .setTitle(details)
-                    .setItems(video.choices.map { it.label }.toTypedArray()) { _, selected ->
-                        enqueueYouTubeDownload(url, video.title, video.choices[selected])
-                    }
-                    .setNegativeButton("Kapat", null)
-                    .show()
+                youtubeOptions = video
+                showingAudioChoices = false
+                renderYouTubeChoices()
+                renderStatus("İndirme seçenekleri hazır", "Video veya ses kalitesine dokunarak indirmeyi başlat.")
+                retryOptionsButton?.visibility = View.GONE
                 DiagnosticsLog.add(appContext, "YOUTUBE_FORMATS_READY",
                     "titleFound=${video.title.isNotBlank()}; formats=${video.choices.size}; uploaderFound=${video.uploader != null}")
             } catch (error: Exception) {
                 DiagnosticsLog.add(appContext, "YOUTUBE_FORMATS_FAILED", "yt-dlp format analizi başarısız", error)
                 if (isAdded) {
-                    showStatus("YouTube formatları alınamadı: ${error.message?.take(180) ?: "bilinmeyen hata"}")
-                    AlertDialog.Builder(requireContext())
-                        .setTitle("YouTube analizi başarısız")
-                        .setMessage(error.message ?: "yt-dlp video bilgilerini alamadı.")
-                        .setPositiveButton("YouTube’da aç") { _, _ -> openInAppOrBrowser(url, "com.google.android.youtube") }
-                        .setNegativeButton("Kapat", null)
-                        .show()
+                    renderStatus("Seçenekler alınamadı", error.message?.take(220) ?: "yt-dlp video bilgilerini alamadı.", isError = true)
+                    retryOptionsButton?.visibility = View.VISIBLE
+                    downloadChoicesContainer?.removeAllViews()
                 }
             }
         }
     }
+
+    private fun renderYouTubeChoices() {
+        val options = youtubeOptions ?: return
+        val container = downloadChoicesContainer ?: return
+        val videoChoices = options.choices.filterNot { it.audioOnly }
+        val audioChoices = options.choices.filter { it.audioOnly }
+        videoTabButton?.text = "Video (${videoChoices.size})"
+        audioTabButton?.text = "Ses (${audioChoices.size})"
+        audioTabButton?.visibility = if (audioChoices.isEmpty()) View.GONE else View.VISIBLE
+        styleFormatTab(videoTabButton, !showingAudioChoices)
+        styleFormatTab(audioTabButton, showingAudioChoices)
+        val choices = if (showingAudioChoices) audioChoices else videoChoices
+        container.removeAllViews()
+        if (choices.isEmpty()) {
+            container.addView(TextView(requireContext()).apply {
+                text = "Bu bağlantı için bu türde seçenek bulunamadı."
+                textSize = 11f
+                setTextColor(Color.LTGRAY)
+                setPadding(10.dp, 12.dp, 10.dp, 12.dp)
+            })
+            return
+        }
+        choices.forEach { choice ->
+            val row = LinearLayout(requireContext()).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setPadding(10.dp, 7.dp, 8.dp, 7.dp)
+                background = GradientDrawable().apply {
+                    setColor(Color.rgb(19, 29, 43))
+                    setStroke(1.dp, Color.rgb(39, 57, 77))
+                    cornerRadius = 13.dp.toFloat()
+                }
+                layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 6.dp }
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { enqueueYouTubeDownload(currentUrl ?: return@setOnClickListener, options.title, choice) }
+            }
+            val labels = LinearLayout(requireContext()).apply { orientation = LinearLayout.VERTICAL }
+            labels.addView(TextView(requireContext()).apply {
+                text = choice.label
+                textSize = 14f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setTextColor(Color.WHITE)
+            })
+            labels.addView(TextView(requireContext()).apply {
+                text = if (choice.audioOnly) "MP3 · Ses" else "MP4 · Video"
+                textSize = 10f
+                setTextColor(Color.rgb(177, 190, 207))
+                setPadding(0, 2.dp, 0, 0)
+            })
+            row.addView(labels, LinearLayout.LayoutParams(0, -2, 1f))
+            val action = Button(requireContext()).apply {
+                text = "İndir"
+                textSize = 11f
+                minHeight = 38.dp
+                minWidth = 66.dp
+                setOnClickListener { enqueueYouTubeDownload(currentUrl ?: return@setOnClickListener, options.title, choice) }
+            }
+            row.addView(action)
+            container.addView(row)
+        }
+    }
+
+    private fun styleFormatTab(button: Button?, selected: Boolean) {
+        button ?: return
+        button.setTextColor(if (selected) Color.BLACK else Color.rgb(211, 221, 234))
+        button.background = GradientDrawable().apply {
+            setColor(if (selected) Color.rgb(18, 207, 232) else Color.rgb(20, 30, 45))
+            cornerRadius = 20.dp.toFloat()
+        }
+    }
+
+    private fun renderStatus(title: String, detail: String, progress: Int? = null, isError: Boolean = false) {
+        statusText?.text = title
+        statusText?.setTextColor(if (isError) Color.rgb(255, 111, 111) else Color.WHITE)
+        statusDetailText?.text = detail.take(260)
+        statusDetailText?.setTextColor(if (isError) Color.rgb(255, 170, 170) else Color.rgb(185, 199, 216))
+        statusProgress?.apply {
+            if (progress == null) visibility = View.GONE
+            else { visibility = View.VISIBLE; this.progress = progress.coerceIn(0, 100) }
+        }
+    }
+
+    private fun observeYouTubeDownloads(url: String) {
+        val manager = WorkManager.getInstance(requireContext())
+        val videoTag = "youtube-download-${LinkValidator.youtubeVideoId(url) ?: url.hashCode()}"
+        manager.getWorkInfosByTagLiveData(videoTag).observe(viewLifecycleOwner) { matching ->
+            val info = activeYouTubeWorkId?.let { id -> matching.firstOrNull { it.id == id } }
+                ?: matching.firstOrNull { it.state == WorkInfo.State.RUNNING }
+                ?: matching.firstOrNull { it.state == WorkInfo.State.ENQUEUED }
+                ?: matching.lastOrNull()
+                ?: return@observe
+            val choice = info.progress.getString(YtDlnisDownloadWorker.KEY_CHOICE_LABEL)
+                ?: pendingYouTubeChoiceLabel ?: "Seçilen kalite"
+            when (info.state) {
+                WorkInfo.State.ENQUEUED -> {
+                    folderButton?.visibility = View.GONE
+                    val stage = info.progress.getString(YtDlnisDownloadWorker.KEY_STAGE)
+                    val detail = info.progress.getString(YtDlnisDownloadWorker.KEY_DETAIL)
+                    if (!stage.isNullOrBlank() && !detail.isNullOrBlank()) {
+                        renderStatus(stage, detail)
+                    } else {
+                        renderStatus("İndirme sıraya alındı", "$choice · İndirme görevi başlatılması bekleniyor…")
+                    }
+                }
+                WorkInfo.State.RUNNING -> {
+                    val stage = info.progress.getString(YtDlnisDownloadWorker.KEY_STAGE) ?: "İndiriliyor"
+                    val detail = info.progress.getString(YtDlnisDownloadWorker.KEY_DETAIL) ?: "$choice indiriliyor…"
+                    val percent = info.progress.getInt(YtDlnisDownloadWorker.KEY_PROGRESS, 0)
+                    val eta = info.progress.getLong(YtDlnisDownloadWorker.KEY_ETA_SECONDS, -1L)
+                    val secondLine = buildString {
+                        append(detail.take(150))
+                        if (percent > 0) append(" · %").append(percent)
+                        if (eta >= 0) append(" · Kalan ").append(eta).append(" sn")
+                    }
+                    folderButton?.visibility = View.GONE
+                    renderStatus("$stage · $choice", secondLine, percent)
+                }
+                WorkInfo.State.SUCCEEDED -> {
+                    folderButton?.visibility = View.VISIBLE
+                    renderStatus("İndirme tamamlandı", "Dosya İndirilenler/InstaViewer klasörüne kaydedildi.", 100)
+                }
+                WorkInfo.State.FAILED -> {
+                    folderButton?.visibility = View.GONE
+                    val error = info.outputData.getString(YtDlnisDownloadWorker.KEY_ERROR)
+                        ?: "İşlem başarısız oldu; hata ayrıntısı alınamadı."
+                    renderStatus("İndirme başarısız", error, isError = true)
+                }
+                WorkInfo.State.CANCELLED -> {
+                    folderButton?.visibility = View.GONE
+                    renderStatus("İndirme iptal edildi", "İndirme işlemi durduruldu.")
+                }
+                WorkInfo.State.BLOCKED -> renderStatus("İndirme bekliyor", "Önceki görev tamamlandığında başlayacak…")
+            }
+        }
+    }
+
+    private fun openDownloadFolder() {
+        val context = context ?: return
+        val folderUri = DocumentsContract.buildDocumentUri(
+            "com.android.externalstorage.documents", "primary:Download/InstaViewer"
+        )
+        val intent = Intent(Intent.ACTION_VIEW).setDataAndType(folderUri, "vnd.android.document/directory")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        try {
+            startActivity(intent)
+        } catch (error: Exception) {
+            DiagnosticsLog.add(context, "DOWNLOAD_FOLDER_OPEN_FALLBACK", "Dosya yöneticisi klasör URI'sini açamadı", error)
+            try {
+                startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS))
+            } catch (fallback: Exception) {
+                DiagnosticsLog.add(context, "DOWNLOAD_FOLDER_OPEN_ERROR", "İndirilenler klasörü açılamadı", fallback)
+                Toast.makeText(context, "Dosya yöneticisi açılamadı. İndirilenler/InstaViewer klasörünü kontrol et.", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private val Int.dp: Int get() = (this * resources.displayMetrics.density).toInt()
 
     private fun enqueueYouTubeDownload(
         url: String,
@@ -795,7 +975,8 @@ class PlayerFragment : Fragment() {
                 YtDlnisDownloadWorker.KEY_URL to url,
                 YtDlnisDownloadWorker.KEY_FORMAT to choice.formatSelector,
                 YtDlnisDownloadWorker.KEY_AUDIO_ONLY to choice.audioOnly,
-                YtDlnisDownloadWorker.KEY_TITLE to title
+                YtDlnisDownloadWorker.KEY_TITLE to title,
+                YtDlnisDownloadWorker.KEY_CHOICE_LABEL to choice.label
             ))
             .setConstraints(constraints)
             // User taps download while the player screen is visible. Expedited work
@@ -804,13 +985,18 @@ class PlayerFragment : Fragment() {
             // app has moved to the background. Fall back to regular work if quota ends.
             .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
             .addTag("youtube-download")
+            .addTag("youtube-download-${LinkValidator.youtubeVideoId(url) ?: url.hashCode()}")
             .build()
         try {
             val uniqueName = "youtube-download-${LinkValidator.youtubeVideoId(url) ?: request.id}-${System.currentTimeMillis()}"
+            activeYouTubeWorkId = request.id
+            pendingYouTubeChoiceLabel = choice.label
+            folderButton?.visibility = View.GONE
+            renderStatus("İndirme sıraya alındı", "${choice.label} hazırlanıyor…")
             WorkManager.getInstance(context).enqueueUniqueWork(uniqueName, ExistingWorkPolicy.KEEP, request)
             DiagnosticsLog.add(context, "YOUTUBE_DOWNLOAD_QUEUED",
                 "workId=${request.id}; choice=${choice.label}; wifiOnly=$wifiOnly; title=${title.take(120)}")
-            Toast.makeText(context, "YouTube indirmesi kuyruğa alındı. Bildirimden takip edebilirsin.", Toast.LENGTH_LONG).show()
+            observeYouTubeDownloads(url)
         } catch (error: Exception) {
             DiagnosticsLog.add(context, "YOUTUBE_DOWNLOAD_QUEUE_ERROR", "WorkManager kuyruğuna eklenemedi", error)
             Toast.makeText(context, "YouTube indirmesi başlatılamadı.", Toast.LENGTH_LONG).show()
@@ -959,7 +1145,17 @@ class PlayerFragment : Fragment() {
 
     private fun showStatus(message: String) {
         DiagnosticsLog.add(context ?: return, "PLAYER_STATUS", message)
-        statusText?.text = message
+        val lower = message.lowercase(java.util.Locale.ROOT)
+        when {
+            lower.contains("alınamadı") || lower.contains("başarısız") || lower.contains("hata") || lower.contains("geçerli bir bağlantı") ->
+                renderStatus("İşlem başarısız", message, isError = true)
+            lower.contains("analiz") || lower.contains("format") || lower.contains("seçenek") ->
+                renderStatus("Video seçenekleri aranıyor", message)
+            lower.contains("dönüştür") || lower.contains("ffmpeg") ->
+                renderStatus("Video dönüştürülüyor", message)
+            lower.contains("indir") -> renderStatus("İndirme hazırlanıyor", message)
+            else -> renderStatus("Medya durumu", message)
+        }
         statusText?.visibility = View.VISIBLE
     }
 
@@ -994,6 +1190,17 @@ class PlayerFragment : Fragment() {
         playerView = null
         pipButton = null
         statusText = null
+        statusDetailText = null
+        statusProgress = null
+        downloadOptionsSection = null
+        downloadChoicesContainer = null
+        videoTabButton = null
+        audioTabButton = null
+        folderButton = null
+        retryOptionsButton = null
+        youtubeOptions = null
+        activeYouTubeWorkId = null
+        pendingYouTubeChoiceLabel = null
         optionsButton = null
         favoriteButton = null
         youtubeFallbackButton = null
