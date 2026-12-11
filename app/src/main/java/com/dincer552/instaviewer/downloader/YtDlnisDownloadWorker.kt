@@ -45,9 +45,10 @@ class YtDlnisDownloadWorker(context: Context, params: WorkerParameters) : Corout
         val choiceLabel = inputData.getString(KEY_CHOICE_LABEL).orEmpty()
         val preferences = applicationContext.getSharedPreferences("instaviewer_settings", Context.MODE_PRIVATE)
         val wifiOnly = preferences.getBoolean("wifi_only", false)
+        val platform = inputData.getString(KEY_PLATFORM).orEmpty()
 
         DiagnosticsLog.add(applicationContext, "YTDLNIS_WORKER_START",
-            "workId=$id; audioOnly=$audioOnly; format=$selector; wifiOnly=$wifiOnly; url=${DiagnosticsLog.safeUrl(url)}")
+            "workId=$id; platform=$platform; audioOnly=$audioOnly; format=$selector; wifiOnly=$wifiOnly; url=${DiagnosticsLog.safeUrl(url)}")
 
         return try {
             setProgress(workDataOf(
@@ -68,8 +69,8 @@ class YtDlnisDownloadWorker(context: Context, params: WorkerParameters) : Corout
 
             YtDlnisEngine.initialize(applicationContext)
             YtDlnisEngine.ensureUpToDate(applicationContext)
-            createNotificationChannel()
-            setForeground(createForegroundInfo("YouTube indirmesi hazırlanıyor", 0))
+            createNotificationChannel(platform)
+            setForeground(createForegroundInfo(platform, "${platformDisplayName(platform)} indirmesi hazırlanıyor", 0))
             setProgress(workDataOf(
                 KEY_STAGE to "İndiriliyor",
                 KEY_DETAIL to "$choiceLabel indiriliyor…",
@@ -89,7 +90,7 @@ class YtDlnisDownloadWorker(context: Context, params: WorkerParameters) : Corout
                         val converting = detail.contains("merg", true) || detail.contains("ffmpeg", true) ||
                             detail.contains("post-process", true) || detail.contains("convert", true)
                         val stage = if (converting) "Dönüştürülüyor" else "İndiriliyor"
-                        notificationManager.notify(notificationId, buildNotification("$detail · ETA ${eta}s", percent, true))
+                        notificationManager.notify(notificationId, buildNotification("$detail · ETA ${eta}s", percent, true, platform))
                         setProgressAsync(workDataOf(
                             KEY_STAGE to stage,
                             KEY_DETAIL to detail,
@@ -129,7 +130,7 @@ class YtDlnisDownloadWorker(context: Context, params: WorkerParameters) : Corout
                 KEY_CHOICE_LABEL to choiceLabel
             ))
 
-            notificationManager.notify(notificationId, buildNotification("İndirme tamamlandı · İndirilenler/InstaViewer", 100, false))
+            notificationManager.notify(notificationId, buildNotification("İndirme tamamlandı · İndirilenler/InstaViewer", 100, false, platform))
             DiagnosticsLog.add(applicationContext, "YTDLNIS_COMPLETED",
                 "workId=$id; exit=${response.exitCode}; outputFound=true; uri=$publishedUri; bytes=$fileSize; title=${title.take(120)}; elapsedMs=${response.elapsedTime}")
             Result.success()
@@ -225,18 +226,22 @@ class YtDlnisDownloadWorker(context: Context, params: WorkerParameters) : Corout
         else -> "application/octet-stream"
     }
 
-    private fun createNotificationChannel() {
+    private fun createNotificationChannel(platform: String) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val name = when {
+                platform.equals("X_TWITTER", ignoreCase = true) -> "X indirmeleri"
+                else -> "YouTube indirmeleri"
+            }
             notificationManager.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "YouTube indirmeleri", NotificationManager.IMPORTANCE_LOW)
+                NotificationChannel(CHANNEL_ID, name, NotificationManager.IMPORTANCE_LOW)
             )
         }
     }
 
-    private fun buildNotification(text: String, progress: Int, ongoing: Boolean): Notification {
+    private fun buildNotification(text: String, progress: Int, ongoing: Boolean, platform: String): Notification {
         val builder = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
             .setSmallIcon(if (ongoing) android.R.drawable.stat_sys_download else android.R.drawable.stat_sys_download_done)
-            .setContentTitle("InstaViewer · YouTube")
+            .setContentTitle("InstaViewer · ${platformDisplayName(platform)}")
             .setContentText(text)
             .setOnlyAlertOnce(true)
             .setOngoing(ongoing)
@@ -252,8 +257,8 @@ class YtDlnisDownloadWorker(context: Context, params: WorkerParameters) : Corout
         return builder.build()
     }
 
-    private fun createForegroundInfo(text: String, progress: Int): ForegroundInfo {
-        val notification = buildNotification(text, progress, true)
+    private fun createForegroundInfo(platform: String, text: String, progress: Int): ForegroundInfo {
+        val notification = buildNotification(text, progress, true, platform)
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             ForegroundInfo(
                 notificationId,
@@ -263,6 +268,11 @@ class YtDlnisDownloadWorker(context: Context, params: WorkerParameters) : Corout
         } else {
             ForegroundInfo(notificationId, notification)
         }
+    }
+
+    private fun platformDisplayName(platform: String): String = when {
+        platform.equals("X_TWITTER", ignoreCase = true) -> "X"
+        else -> "YouTube"
     }
 
     companion object {
@@ -277,5 +287,6 @@ class YtDlnisDownloadWorker(context: Context, params: WorkerParameters) : Corout
         const val KEY_PROGRESS = "ytdlnis_progress"
         const val KEY_ETA_SECONDS = "ytdlnis_eta_seconds"
         const val KEY_ERROR = "ytdlnis_error"
+        const val KEY_PLATFORM = "ytdlnis_platform"
     }
 }

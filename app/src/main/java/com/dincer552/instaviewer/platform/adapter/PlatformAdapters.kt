@@ -198,11 +198,16 @@ class FacebookAdapter : PlatformAdapter {
 }
 
 /**
- * X/Twitter adapter - video download is gated by the platform; offer official route.
+ * X/Twitter adapter - video download is handled by the shared yt-dlp pipeline
+ * (YtDlnisEngine/YtDlnisDownloadWorker). No fake official-app option; the home
+ * screen lists the real formats found by the extractor.
  */
 class XTwitterAdapter : PlatformAdapter {
     override val platform: Platform = Platform.X_TWITTER
-    override val supportedHosts = listOf("x.com", "twitter.com", "t.co")
+    override val supportedHosts = listOf(
+        "x.com", "www.x.com", "twitter.com", "www.twitter.com",
+        "mobile.twitter.com", "t.co"
+    )
 
     override fun canHandle(url: String): Boolean {
         val lower = url.lowercase()
@@ -215,15 +220,17 @@ class XTwitterAdapter : PlatformAdapter {
             platform = Platform.X_TWITTER,
             sourceUrl = url
         )
+        // Route X videos to the shared yt-dlp download pipeline (HomeFragment).
         return ResolveResult.Success(
             metadata,
             listOf(QualityOption(
-                id = "x_official",
-                label = "X uygulamasında izle",
+                id = "x_ytdlp",
+                label = "X Video · yt-dlp ile indir",
                 url = url,
-                mimeType = "text/plain",
-                hasAudio = false,
-                hasVideo = false
+                mimeType = "application/x-youtube-dl",
+                hasAudio = true,
+                hasVideo = true,
+                isExternalAction = false
             ))
         )
     }
