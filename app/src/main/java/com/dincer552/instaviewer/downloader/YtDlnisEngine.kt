@@ -7,8 +7,8 @@ import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 
 /**
@@ -60,10 +60,6 @@ object YtDlnisEngine {
             "yt-dlp Android runtime and FFmpeg initialized; version=${YoutubeDL.getInstance().versionName(appContext)}")
     }
 
-    /**
-     * Check the stable yt-dlp channel once per day. A failed update is logged but
-     * does not disable a still-usable bundled runtime or block a public download.
-     */
     suspend fun ensureUpToDate(context: Context) {
         val appContext = context.applicationContext
         initialize(appContext)
@@ -102,6 +98,10 @@ object YtDlnisEngine {
         "yt-dlp $version · $status"
     }
 
+    /**
+     * Inspect a video URL and build format choices from the actual
+     * formats reported by yt-dlp (video+audio combinations).
+     */
     suspend fun inspect(context: Context, url: String): VideoOptions = withContext(Dispatchers.IO) {
         initialize(context)
         ensureUpToDate(context)
@@ -112,17 +112,22 @@ object YtDlnisEngine {
             addOption("--remote-components", "ejs:github")
         }
         val info = YoutubeDL.getInstance().getInfo(request)
-        val heights = info.formats.orEmpty()
-            .filter { it.height > 0 && !it.vcodec.equals("none", ignoreCase = true) }
-            .map { it.height }
-            .distinct()
-            .sortedDescending()
-            .take(8)
+        val formats = info.formats.orEmpty()
+        val videoFormats = formats.filter { it.height > 0 && !it.vcodec.equals("none", ignoreCase = true) }
+        val audioFormats = formats.filter { it.audio }
+
+        // Collect unique heights for better choices
+        val heights = videoFormats.map { it.height }.distinct().sortedDescending()
 
         val choices = mutableListOf(Choice("En iyi kalite", "bestvideo+bestaudio/best"))
+        // Add per-height choices using actual available heights
         heights.forEach { height ->
-            choices.add(Choice("$height p", "bestvideo[height<=$height]+bestaudio/best[height<=$height]/best[height<=$height]/best"))
+            val hasVideoAtHeight = videoFormats.any { it.height == height }
+            if (hasVideoAtHeight) {
+                choices.add(Choice("$height p", "bestvideo[height<=$height]+bestaudio/best[height<=$height]/best"))
+            }
         }
+        // Add audio-only choice (MP3 via FFmpeg)
         choices.add(Choice("Sadece ses · MP3", "bestaudio/best", audioOnly = true))
 
         VideoOptions(

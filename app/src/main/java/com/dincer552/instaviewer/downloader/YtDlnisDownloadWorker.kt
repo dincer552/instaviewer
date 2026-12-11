@@ -11,6 +11,7 @@ import android.os.Build
 import android.media.MediaScannerConnection
 import android.os.Environment
 import android.provider.MediaStore
+
 import androidx.core.app.NotificationCompat
 import androidx.work.CoroutineWorker
 import androidx.work.workDataOf
@@ -89,13 +90,25 @@ class YtDlnisDownloadWorker(context: Context, params: WorkerParameters) : Corout
                         val converting = detail.contains("merg", true) || detail.contains("ffmpeg", true) ||
                             detail.contains("post-process", true) || detail.contains("convert", true)
                         val stage = if (converting) "Dönüştürülüyor" else "İndiriliyor"
-                        notificationManager.notify(notificationId, buildNotification("$detail · ETA ${eta}s", percent, true))
+                        val speedStr = extractSpeed(detail)
+                        val downloadedStr = extractDownloaded(detail)
+                        val totalStr = extractTotal(detail)
+                        val etaStr = if (eta > 0) " · ETA ${eta}s" else ""
+                        val progressStr = if (speedStr.isNotEmpty() || downloadedStr.isNotEmpty() || totalStr.isNotEmpty()) {
+                            " [$speedStr${if (downloadedStr.isNotEmpty() && totalStr.isNotEmpty()) " $downloadedStr/$totalStr" else ""}$etaStr]"
+                        } else {
+                            ""
+                        }
+                        notificationManager.notify(notificationId, buildNotification("$detail$progressStr", percent, true))
                         setProgressAsync(workDataOf(
                             KEY_STAGE to stage,
                             KEY_DETAIL to detail,
                             KEY_PROGRESS to percent,
                             KEY_ETA_SECONDS to eta.toLong(),
-                            KEY_CHOICE_LABEL to choiceLabel
+                            KEY_CHOICE_LABEL to choiceLabel,
+                            KEY_SPEED to speedStr,
+                            KEY_DOWNLOADED to downloadedStr,
+                            KEY_TOTAL to totalStr
                         ))
                         DiagnosticsLog.add(applicationContext, "YTDLNIS_PROGRESS",
                             "workId=$id; progress=$percent; etaSeconds=$eta; line=${detail}")
@@ -155,6 +168,27 @@ class YtDlnisDownloadWorker(context: Context, params: WorkerParameters) : Corout
             DiagnosticsLog.add(applicationContext, "YTDLNIS_ERROR", "workId=$id; $reason", e)
             Result.failure(workDataOf(KEY_ERROR to reason))
         }
+    }
+
+    private fun extractSpeed(line: String?): String {
+        return line?.let {
+            val regex = Regex("""(\d+(?:\.\d+)?\s*(?:KiB|MiB|GiB)/s)""")
+            regex.find(it)?.value ?: ""
+        } ?: ""
+    }
+
+    private fun extractDownloaded(line: String?): String {
+        return line?.let {
+            val regex = Regex("""(\d+(?:\.\d+)?\s*(?:KiB|MiB|GiB))\s+/\s+""")
+            regex.find(it)?.value?.replace("/", "")?.trim() ?: ""
+        } ?: ""
+    }
+
+    private fun extractTotal(line: String?): String {
+        return line?.let {
+            val regex = Regex("""/\s+(\d+(?:\.\d+)?\s*(?:KiB|MiB|GiB))""")
+            regex.find(it)?.value?.replace("/", "")?.trim() ?: ""
+        } ?: ""
     }
 
     private fun findOutputFile(rawOutput: String, stagingDir: File): File? {
@@ -277,5 +311,8 @@ class YtDlnisDownloadWorker(context: Context, params: WorkerParameters) : Corout
         const val KEY_PROGRESS = "ytdlnis_progress"
         const val KEY_ETA_SECONDS = "ytdlnis_eta_seconds"
         const val KEY_ERROR = "ytdlnis_error"
+        const val KEY_SPEED = "ytdlnis_speed"
+        const val KEY_DOWNLOADED = "ytdlnis_downloaded"
+        const val KEY_TOTAL = "ytdlnis_total"
     }
 }
