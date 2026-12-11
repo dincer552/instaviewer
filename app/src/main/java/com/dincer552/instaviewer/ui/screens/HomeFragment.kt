@@ -1,5 +1,6 @@
 package com.dincer552.instaviewer.ui.screens
 
+import android.content.Context
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -23,6 +24,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.workDataOf
 import com.dincer552.instaviewer.R
+import com.dincer552.instaviewer.data.DatabaseProvider
 import com.dincer552.instaviewer.downloader.YtDlnisDownloadWorker
 import com.dincer552.instaviewer.platform.adapter.PlatformDetector
 import com.dincer552.instaviewer.platform.adapter.PlatformRegistry
@@ -257,7 +259,7 @@ class HomeFragment : Fragment() {
         if (platform == "X / Twitter") {
             // X: kalite satırına tıklanca indirme doğrudan başlar (ikinci onay yok)
             val url = LinkValidator.extractUrl(linkInput?.text?.toString().orEmpty()) ?: linkInput?.text?.toString().orEmpty()
-            enqueueXDownload(url, titleText?.text.toString().orEmpty("X Video"), quality)
+            enqueueXDownloadIfNotDuplicate(url, titleText?.text.toString().ifBlank { "X Video" }, quality)
             downloadButton?.isEnabled = false
             downloadButton?.text = "İndiriliyor…"
         } else {
@@ -289,7 +291,7 @@ class HomeFragment : Fragment() {
             }
 
             if (quality.id == "x_ytdlp") {
-                enqueueXDownload(url, titleText?.text.toString().orEmpty("X Video"), quality)
+                enqueueXDownloadIfNotDuplicate(url, titleText?.text.toString().ifBlank { "X Video" }, quality)
                 return@let
             }
 
@@ -363,6 +365,9 @@ class HomeFragment : Fragment() {
             .addTag("x-download-$videoId")
             .build()
 
+
+
+
         try {
             activeXWorkId = request.id
             downloadButton?.isEnabled = false
@@ -377,6 +382,20 @@ class HomeFragment : Fragment() {
             Toast.makeText(context, "X indirmesi başlatılamadı.", Toast.LENGTH_LONG).show()
         }
     }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
     private fun observeXDownloads(url: String) {
         val manager = WorkManager.getInstance(requireContext())
@@ -498,12 +517,46 @@ class HomeFragment : Fragment() {
 
     private fun Int.dp(): Int = (this * resources.displayMetrics.density).toInt()
 
+    /**
+     * Duplicate guard for X downloads: the same URL must not be queued twice
+     * while an earlier attempt is still pending or downloading.
+     */
+    private fun enqueueXDownloadIfNotDuplicate(
+        url: String,
+        title: String,
+        choice: com.dincer552.instaviewer.platform.adapter.QualityOption
+    ) {
+        val context = requireContext()
+        viewLifecycleOwner.lifecycleScope.launch {
+            val activeCount = try {
+                withContext(Dispatchers.IO) {
+                    DatabaseProvider.getDatabase(context).downloadDao().countActiveByUrl(url)
+                }
+            } catch (error: Exception) {
+                DiagnosticsLog.add(context, "DOWNLOAD_DB_ERROR",
+                    "duplicate-check; ${error.javaClass.simpleName}: ${error.message}", error)
+                0
+            }
+            if (activeCount > 0) {
+                Toast.makeText(context, "Bu bağlantının indirilmesi zaten kuyrukta.", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            enqueueXDownload(url, title, choice)
+        }
+    }
+
+
+
+
+
+
+
     /** X/Twitter video ID'sini URL'den çıkarır: .../status/{id} ... */
     private fun extractXVideoId(url: String): String? {
         return try {
             val uri = URI(url)
             val path = uri.rawPath.orEmpty()
-            Regex("/status/(\d+)").find(path)?.groupValues?.getOrNull(1)
+            Regex("/status/(\\d+)").find(path)?.groupValues?.getOrNull(1)
         } catch (_: Exception) {
             null
         }

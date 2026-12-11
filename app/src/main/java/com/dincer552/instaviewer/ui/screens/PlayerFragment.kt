@@ -46,6 +46,9 @@ import com.dincer552.instaviewer.downloader.YtDlnisEngine
 import com.dincer552.instaviewer.R
 import com.dincer552.instaviewer.BuildConfig
 import com.dincer552.instaviewer.util.LinkValidator
+import com.dincer552.instaviewer.data.DatabaseProvider
+import com.dincer552.instaviewer.downloader.DownloadErrors
+import com.dincer552.instaviewer.downloader.FormatRepository
 import com.dincer552.instaviewer.util.DiagnosticsLog
 import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.PlayerConstants
 import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.YouTubePlayer
@@ -845,7 +848,11 @@ class PlayerFragment : Fragment() {
                 setTextColor(Color.WHITE)
             })
             labels.addView(TextView(requireContext()).apply {
-                text = if (choice.audioOnly) "MP3 · Ses" else "MP4 · Video"
+                text = buildString {
+                    append(if (choice.audioOnly) "MP3 · Ses" else "MP4 · Video")
+                    if (choice.details.isNotBlank()) append(" · ").append(choice.details)
+                    append(" · ").append(choiceSizeText(choice))
+                }
                 textSize = 10f
                 setTextColor(Color.rgb(177, 190, 207))
                 setPadding(0, 2.dp, 0, 0)
@@ -926,7 +933,13 @@ class PlayerFragment : Fragment() {
                     folderButton?.visibility = View.GONE
                     val error = info.outputData.getString(YtDlnisDownloadWorker.KEY_ERROR)
                         ?: "İşlem başarısız oldu; hata ayrıntısı alınamadı."
-                    renderStatus("İndirme başarısız", error, isError = true)
+                    val errorCode = info.outputData.getString(YtDlnisDownloadWorker.KEY_ERROR_CODE)
+                    val userMessage = info.outputData.getString(YtDlnisDownloadWorker.KEY_ERROR_MESSAGE)
+                    renderStatus(
+                        "İndirme başarısız${if (errorCode.isNullOrBlank()) "" else " · $errorCode"}",
+                        userMessage ?: error,
+                        isError = true
+                    )
                 }
                 WorkInfo.State.CANCELLED -> {
                     folderButton?.visibility = View.GONE
@@ -957,9 +970,76 @@ class PlayerFragment : Fragment() {
         }
     }
 
+    private fun buildYouTubeInputData(
+        url: String,
+        title: String,
+        choice: YtDlnisEngine.Choice
+    ): androidx.work.Data {
+        val builder = androidx.work.Data.Builder()
+            .putString(YtDlnisDownloadWorker.KEY_URL, url)
+            .putString(YtDlnisDownloadWorker.KEY_FORMAT, choice.formatSelector)
+            .putBoolean(YtDlnisDownloadWorker.KEY_AUDIO_ONLY, choice.audioOnly)
+            .putString(YtDlnisDownloadWorker.KEY_TITLE, title)
+            .putString(YtDlnisDownloadWorker.KEY_CHOICE_LABEL, choice.label)
+        if (choice.approxSizeBytes > 0) {
+            builder.putLong(YtDlnisDownloadWorker.KEY_TOTAL_BYTES, choice.approxSizeBytes)
+        }
+        return builder.build()
+    }
+
+
+
+
+
+
+
+
+
     private val Int.dp: Int get() = (this * resources.displayMetrics.density).toInt()
 
+    /**
+     * Quality row size text. Reported sizes are shown as-is; bitrate-based
+     * estimates are clearly marked with "~" and "(tahmini)".
+     */
+    private fun choiceSizeText(choice: YtDlnisEngine.Choice): String = when {
+        choice.approxSizeBytes > 0 && !choice.sizeIsEstimate ->
+            FormatRepository.formatSize(choice.approxSizeBytes)
+        choice.approxSizeBytes > 0 ->
+            "~${FormatRepository.formatSize(choice.approxSizeBytes)} (tahmini)"
+        else -> "boyut bilinmiyor"
+    }
+
     private fun enqueueYouTubeDownload(
+        url: String,
+        title: String,
+        choice: YtDlnisEngine.Choice
+    ) {
+        val context = requireContext()
+        viewLifecycleOwner.lifecycleScope.launch {
+            val activeCount = try {
+                withContext(Dispatchers.IO) {
+                    DatabaseProvider.getDatabase(context).downloadDao().countActiveByUrl(url)
+                }
+            } catch (error: Exception) {
+                DiagnosticsLog.add(context, "DOWNLOAD_DB_ERROR",
+                    "duplicate-check; ${error.javaClass.simpleName}: ${error.message}", error)
+                0
+            }
+            if (activeCount > 0) {
+                Toast.makeText(context, "Bu bağlantının indirilmesi zaten kuyrukta.", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            enqueueYouTubeDownloadInternal(url, title, choice)
+        }
+    }
+
+
+
+
+
+
+
+    private fun enqueueYouTubeDownloadInternal(
         url: String,
         title: String,
         choice: YtDlnisEngine.Choice
@@ -971,13 +1051,7 @@ class PlayerFragment : Fragment() {
             .setRequiredNetworkType(if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED)
             .build()
         val request = OneTimeWorkRequestBuilder<YtDlnisDownloadWorker>()
-            .setInputData(workDataOf(
-                YtDlnisDownloadWorker.KEY_URL to url,
-                YtDlnisDownloadWorker.KEY_FORMAT to choice.formatSelector,
-                YtDlnisDownloadWorker.KEY_AUDIO_ONLY to choice.audioOnly,
-                YtDlnisDownloadWorker.KEY_TITLE to title,
-                YtDlnisDownloadWorker.KEY_CHOICE_LABEL to choice.label
-            ))
+            .setInputData(buildYouTubeInputData(url, title, choice))
             .setConstraints(constraints)
             // User taps download while the player screen is visible. Expedited work
             // lets WorkManager promote the download immediately from this foreground
@@ -987,6 +1061,7 @@ class PlayerFragment : Fragment() {
             .addTag("youtube-download")
             .addTag("youtube-download-${LinkValidator.youtubeVideoId(url) ?: url.hashCode()}")
             .build()
+
         try {
             val uniqueName = "youtube-download-${LinkValidator.youtubeVideoId(url) ?: request.id}-${System.currentTimeMillis()}"
             activeYouTubeWorkId = request.id
@@ -1002,6 +1077,19 @@ class PlayerFragment : Fragment() {
             Toast.makeText(context, "YouTube indirmesi başlatılamadı.", Toast.LENGTH_LONG).show()
         }
     }
+
+
+
+
+
+
+
+
+
+
+
+
+
     private fun downloadInstagramVideo(permalink: String) {
         val context = requireContext().applicationContext
         val downloadPrefs = requireContext().getSharedPreferences("instaviewer_settings", Context.MODE_PRIVATE)
