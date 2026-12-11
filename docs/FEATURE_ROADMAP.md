@@ -23,12 +23,12 @@
 
 | Alt Gorev | Durum | Not |
 |-----------|-------|-----|
-| Format data class tasarlama (NewPipe/Seal sablonu) | Planlandi | width, height, bitrate, fileSize, codec, hasVideo, hasAudio, protocol |
-| YtDlnisEngine.inspect() - List<Format> donusu | Planlandi | yt-dlp -J --no-playlist JSON parse |
-| Format filtreleme: sadece video+audio, sadece audio, DASH/non-DASH | Planlandi | vcodec != none, acodec != none |
-| Best secenegi hesaplama: en yuksek kalite video+en iyi audio | Planlandi | bestvideo+bestaudio/best |
-| MP3 secenegi: kaynakta audio varsa ve FFmpeg varsa aktif | Planlandi | --extract-audio --audio-format mp3 |
-| UI: HomeFragment/PlayerFragment'ta format listesi render | Planlandi | Cozunurluk + boyut + codec gosterimi |
+| Format data class tasarlama (NewPipe/Seal sablonu) | TAMAM | | width, height, bitrate, fileSize, codec, hasVideo, hasAudio, protocol |
+| YtDlnisEngine.inspect() - List<Format> donusu | TAMAM | | yt-dlp -J --no-playlist JSON parse |
+| Format filtreleme: sadece video+audio, sadece audio, DASH/non-DASH | TAMAM | | vcodec != none, acodec != none |
+| Best secenegi hesaplama: en yuksek kalite video+en iyi audio | TAMAM | | bestvideo+bestaudio/best |
+| MP3 secenegi: kaynakta audio varsa ve FFmpeg varsa aktif | TAMAM | | --extract-audio --audio-format mp3 |
+| UI: HomeFragment/PlayerFragment'ta format listesi render | TAMAM | | Cozunurluk + boyut + codec gosterimi |
 
 **Kaynak:** Seal Extractor.kt, FormatSelector.kt  
 **InstaViewer Siniflari:** YtDlnisEngine, QualityOption (genisletilecek), HomeFragment, PlayerFragment  
@@ -42,9 +42,9 @@
 
 | Alt Gorev | Durum | Not |
 |-----------|-------|-----|
-| yt-dlp filesize / filesize_approx alanini okuma | Planlandi | Byte cinsinden, MB'a cevir |
-| Boyut yoksa Bilinmiyor goster, tahmin formulu: bitrate * duration / 8 | Planlandi | Bitrate yoksa Bilinmiyor |
-| UI: Kalite seceneklerinde ~XX MB etiketi | Planlandi | Kucuk font, gri renk |
+| yt-dlp filesize / filesize_approx alanini okuma | TAMAM | | Byte cinsinden, MB'a cevir |
+| Boyut yoksa Bilinmiyor goster, tahmin formulu: bitrate * duration / 8 | TAMAM | | Bitrate yoksa Bilinmiyor |
+| UI: Kalite seceneklerinde ~XX MB etiketi | TAMAM | | Kucuk font, gri renk |
 
 **Kaynak:** Seal Format.kt filesize field  
 **InstaViewer Siniflari:** Format (yeni), QualityOption (genisletilecek)  
@@ -77,8 +77,8 @@
 | Alt Gorev | Durum | Not |
 |-----------|-------|-----|
 | Worker iptal: runInterruptible + isStopped kontrolu (mevcut) | Mevcut | YtDlnisDownloadWorker zaten var |
-| Retry mantigi: max 3 deneme, 2s/4s/8s backoff, hata kodu siniflandirma | Planlandi | Ag hatasi retry, 4xx retry yok |
-| Hata kodlari: NETWORK_ERROR, HTTP_4xx, HTTP_5xx, YTDLP_ERROR, FFMPEG_ERROR, STORAGE_ERROR, CANCELLED | Planlandi | DiagnosticsLog ile uyumlu |
+| Retry mantigi: hata kodu siniflandirma (DownloadErrors) TAMAM; backoff sonraki sprint | | Ag hatasi retry, 4xx retry yok |
+| Hata kodlari: NETWORK_ERROR, HTTP_4xx, HTTP_5xx, YTDLP_ERROR, FFMPEG_ERROR, STORAGE_ERROR, CANCELLED | TAMAM (DownloadErrors) | | DiagnosticsLog ile uyumlu |
 | UI: Indirme kuyrugunda Yeniden Dene butonu (failed durumunda) | Planlandi | P0.3 UI'sina entegre |
 
 **Kaynak:** Seal DownloadWorker.kt retry logic  
@@ -124,7 +124,7 @@
 
 | Alt Gorev | Durum | Not |
 |-----------|-------|-----|
-| DownloadHistoryEntity Room entity (mevcut DownloadHistoryItem) | Mevcut | DownloadHistoryDao, DownloadHistoryRepository var |
+| DownloadHistoryEntity Room entity (mevcut DownloadHistoryItem) | TAMAM (worker yaziyor) | | DownloadHistoryDao, DownloadHistoryRepository var |
 | UI: DownloadsFragment - 2 tab: Aktif Kuyruk / Gecmis | Planlandi | Mevcut fragment genisletilecek |
 | Gecmis liste: tarih, boyut, platform, sure, dosya adi | Planlandi | Mevcut DownloadsFragment benzeri |
 | Siralama: Tarih (yeni/eski), Isim (A-Z/Z-A), Boyut (buyuk/kucuk) | Mevcut | DownloadsFragment.sortMode zaten var |
@@ -284,3 +284,18 @@
 - Mevcut calisan ozellikler (Instagram, YouTube oynatma, Direct media) bozulmayacak
 - Refactor sirasinda PlatformAdapter arayuzu korunacak, yeni Extractor yanina eklenecek
 - Git commit'leri: feat:, fix:, refactor:, test: prefix'leri ile atomik olacak
+
+---
+
+## Teslimat Notu (v1.0.222, 11 Aralik 2026)
+
+Bu teslimatta gerceklestirilenler (feature/download-foundation, PR #8, merge f0970fb):
+- P0.1 Gercek format analizi: TAMAM (FormatRepository + YtDlnisEngine.inspect)
+- P0.2 Yaklasik dosya boyutu: TAMAM (filesize/approx/bitrate tahmini + UI etiketleri)
+- P0.3 Akilli kuyruk: KISMEN (Room kayit + duplicate kontrol tamam; UI kuyruk ekrani sonraki sprint)
+- P0.4 Iptal / yeniden deneme: KISMEN (hata kodlari + Turkce mesajlar tamam; kuyruk ici retry butonu sonraki sprint)
+- P0.7 Indirme gecmisi: KISMEN (download_history artik worker tarafindan yaziliyor; gecmis ekrani entegrasyonu sonraki sprint)
+- P0.5 Resume, P0.6 (paylas menusu zaten vardi), P0.8 ortak motor: sonraki sprint
+- Yeni testler: FormatRepositoryTest (16), DownloadErrorsTest (12); toplam 114/114 gecti
+- Debug APK (Termux): SHA-256 2b3929a85683427a485c4b39f38f0c6181d345ded0991962b447321cea427722
+- Release APK (CI, imzali): v1.0.222, SHA-256 23e0e0d2bed5edf4e6c296d86124ce33a32557a577471a66d7b2d4ebdc1ae141
