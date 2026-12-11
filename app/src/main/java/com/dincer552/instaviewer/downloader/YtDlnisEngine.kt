@@ -20,7 +20,17 @@ import java.io.File
  * by InstaViewer's build.gradle.kts.
  */
 object YtDlnisEngine {
-    data class Choice(val label: String, val formatSelector: String, val audioOnly: Boolean = false)
+    data class Choice(
+        val label: String,
+        val formatSelector: String,
+        val audioOnly: Boolean = false,
+        /** Approximate size in bytes; -1 when the source does not report one. */
+        val approxSizeBytes: Long = -1L,
+        /** True when approxSizeBytes is a bitrate-based estimate, not reported. */
+        val sizeIsEstimate: Boolean = false,
+        /** Short description like "1080p60 · mp4". */
+        val details: String = ""
+    )
     data class VideoOptions(val title: String, val uploader: String?, val durationSeconds: Long, val choices: List<Choice>)
 
     @Volatile private var initialized = false
@@ -112,23 +122,50 @@ object YtDlnisEngine {
             addOption("--remote-components", "ejs:github")
         }
         val info = YoutubeDL.getInstance().getInfo(request)
-        val heights = info.formats.orEmpty()
-            .filter { it.height > 0 && !it.vcodec.equals("none", ignoreCase = true) }
-            .map { it.height }
-            .distinct()
-            .sortedDescending()
-            .take(8)
-
-        val choices = mutableListOf(Choice("En iyi kalite", "bestvideo+bestaudio/best"))
-        heights.forEach { height ->
-            choices.add(Choice("$height p", "bestvideo[height<=$height]+bestaudio/best[height<=$height]/best[height<=$height]/best"))
+        val durationSeconds = info.duration.takeIf { it > 0 }?.toLong() ?: 0L
+        val rawFormats = info.formats.orEmpty().map { format ->
+            FormatRepository.RawFormat(
+                height = format.height,
+                fps = format.fps,
+                vcodec = format.vcodec.orEmpty(),
+                acodec = format.acodec.orEmpty(),
+                ext = format.ext.orEmpty(),
+                filesizeBytes = format.fileSize.takeIf { it > 0 } ?: -1L,
+                filesizeApproxBytes = format.fileSizeApproximate.takeIf { it > 0 } ?: -1L,
+                totalBitrateKbps = format.tbr.takeIf { it > 0 } ?: -1,
+                audioBitrateKbps = format.abr.takeIf { it > 0 } ?: -1
+            )
         }
-        choices.add(Choice("Sadece ses · MP3", "bestaudio/best", audioOnly = true))
+        val choices = FormatRepository.buildChoices(rawFormats, durationSeconds).map { option ->
+            Choice(
+                label = option.label,
+                formatSelector = option.formatSelector,
+                audioOnly = option.audioOnly,
+                approxSizeBytes = option.approxSizeBytes,
+                sizeIsEstimate = option.sizeIsEstimate,
+                details = option.details
+            )
+        }.ifEmpty {
+            // Defensive fallback: keep the legacy height-only list when the
+            // normalized parse yields nothing (e.g. unexpected extractor data).
+            val heights = info.formats.orEmpty()
+                .filter { it.height > 0 && !it.vcodec.equals("none", ignoreCase = true) }
+                .map { it.height }
+                .distinct()
+                .sortedDescending()
+                .take(8)
+            val fallback = mutableListOf(Choice("En iyi kalite", "bestvideo+bestaudio/best"))
+            heights.forEach { height ->
+                fallback.add(Choice("$height p", "bestvideo[height<=$height]+bestaudio/best[height<=$height]/best[height<=$height]/best"))
+            }
+            fallback.add(Choice("Sadece ses · MP3", "bestaudio/best", audioOnly = true))
+            fallback
+        }
 
         VideoOptions(
             title = info.title?.takeIf { it.isNotBlank() } ?: "YouTube video",
             uploader = info.uploader?.takeIf { it.isNotBlank() },
-            durationSeconds = info.duration.toLong(),
+            durationSeconds = durationSeconds,
             choices = choices.distinctBy { it.label }
         )
     }
