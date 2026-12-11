@@ -144,6 +144,53 @@ object DiagnosticsLog {
         add(context, "DOWNLOAD_FAILED", "taskId=$taskId; url=${safeUrl(url)}; httpStatus=$httpStatus; error=$error")
     }
 
+    // X / Twitter-specific lifecycle events
+    fun logXExtractStart(context: Context, videoId: String?, url: String) {
+        add(context, "X_EXTRACT_START", "videoId=${videoId ?: "-"} url=${safeUrl(url)}")
+    }
+
+    fun logXExtractSuccess(context: Context, videoId: String?, url: String, formatCount: Int, durationMs: Long) {
+        add(context, "X_EXTRACT_SUCCESS", "videoId=${videoId ?: "-"} url=${safeUrl(url)} formats=$formatCount durationMs=$durationMs")
+    }
+
+    fun logXExtractFailed(context: Context, videoId: String?, url: String, error: String?,
+        httpStatus: Int?, stage: String, durationMs: Long, throwable: Throwable?) {
+        add(context, "X_EXTRACT_FAILED",
+            "videoId=${videoId ?: "-"} url=${safeUrl(url)} stage=$stage httpStatus=$httpStatus durationMs=$durationMs error=${error ?: "unknown"}",
+            throwable)
+    }
+
+    fun logXFormatsReady(context: Context, videoId: String?, url: String, formatCount: Int, labels: String) {
+        add(context, "X_FORMATS_READY", "videoId=${videoId ?: "-"} url=${safeUrl(url)} formats=$formatCount labels=$labels")
+    }
+
+    fun logXDownloadQueued(context: Context, taskId: String, url: String, platform: String) {
+        add(context, "X_DOWNLOAD_QUEUED", "taskId=$taskId platform=$platform url=${safeUrl(url)}")
+    }
+
+    fun logXDownloadStarted(context: Context, taskId: String, url: String, platform: String) {
+        add(context, "X_DOWNLOAD_STARTED", "taskId=$taskId platform=$platform url=${safeUrl(url)}")
+    }
+
+    fun logXDownloadProgress(context: Context, taskId: String, progress: Int, downloadedBytes: Long, totalBytes: Long, platform: String) {
+        add(context, "X_DOWNLOAD_PROGRESS", "taskId=$taskId platform=$platform progress=$progress downloaded=$downloadedBytes total=$totalBytes")
+    }
+
+    fun logXDownloadConverting(context: Context, taskId: String, platform: String) {
+        add(context, "X_DOWNLOAD_CONVERTING", "taskId=$taskId platform=$platform stage=Dönüştürülüyor")
+    }
+
+    fun logXDownloadCompleted(context: Context, taskId: String, url: String, platform: String, sha256: String?) {
+        add(context, "X_DOWNLOAD_COMPLETED", "taskId=$taskId platform=$platform url=${safeUrl(url)} sha256=${sha256?.take(16) ?: "none"}")
+    }
+
+    fun logXDownloadFailed(context: Context, taskId: String, url: String, platform: String, error: String?,
+        httpStatus: Int?, stage: String, durationMs: Long, throwable: Throwable?) {
+        add(context, "X_DOWNLOAD_FAILED",
+            "taskId=$taskId platform=$platform stage=$stage httpStatus=$httpStatus durationMs=$durationMs error=${error ?: "unknown"} url=${safeUrl(url)}",
+            throwable)
+    }
+
     // YouTube-specific lifecycle events
     fun logYouTubeResolveStart(context: Context, videoId: String) {
         add(context, "YOUTUBE_RESOLVE_START", "videoId=$videoId")

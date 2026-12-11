@@ -17,10 +17,17 @@ import androidx.work.workDataOf
 import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
 import android.app.ForegroundServiceStartNotAllowedException
+import com.dincer552.instaviewer.data.DatabaseProvider
+import com.dincer552.instaviewer.data.DownloadHistoryItem
+import com.dincer552.instaviewer.data.DownloadItem
+import com.dincer552.instaviewer.downloader.DownloadErrors
 import com.dincer552.instaviewer.util.DiagnosticsLog
 import com.yausername.youtubedl_android.YoutubeDL
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.runInterruptible
 import java.io.File
@@ -36,6 +43,10 @@ import java.io.File
 class YtDlnisDownloadWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     private val notificationManager = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
     private val notificationId = id.hashCode()
+    private val dbScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    @Volatile
+    private var dbRowId: Long = -1L
 
     override suspend fun doWork(): Result {
         val url = inputData.getString(KEY_URL) ?: return Result.failure()
@@ -45,9 +56,10 @@ class YtDlnisDownloadWorker(context: Context, params: WorkerParameters) : Corout
         val choiceLabel = inputData.getString(KEY_CHOICE_LABEL).orEmpty()
         val preferences = applicationContext.getSharedPreferences("instaviewer_settings", Context.MODE_PRIVATE)
         val wifiOnly = preferences.getBoolean("wifi_only", false)
+        val platform = inputData.getString(KEY_PLATFORM).orEmpty()
 
         DiagnosticsLog.add(applicationContext, "YTDLNIS_WORKER_START",
-            "workId=$id; audioOnly=$audioOnly; format=$selector; wifiOnly=$wifiOnly; url=${DiagnosticsLog.safeUrl(url)}")
+            "workId=$id; platform=$platform; audioOnly=$audioOnly; format=$selector; wifiOnly=$wifiOnly; url=${DiagnosticsLog.safeUrl(url)}")
 
         return try {
             setProgress(workDataOf(
@@ -68,8 +80,9 @@ class YtDlnisDownloadWorker(context: Context, params: WorkerParameters) : Corout
 
             YtDlnisEngine.initialize(applicationContext)
             YtDlnisEngine.ensureUpToDate(applicationContext)
-            createNotificationChannel()
-            setForeground(createForegroundInfo("YouTube indirmesi hazırlanıyor", 0))
+            createNotificationChannel(platform)
+            setForeground(createForegroundInfo(platform, "${platformDisplayName(platform)} indirmesi hazırlanıyor", 0))
+            registerInRoom(platform, title, url)
             setProgress(workDataOf(
                 KEY_STAGE to "İndiriliyor",
                 KEY_DETAIL to "$choiceLabel indiriliyor…",
@@ -78,6 +91,7 @@ class YtDlnisDownloadWorker(context: Context, params: WorkerParameters) : Corout
             ))
 
             val choice = YtDlnisEngine.Choice(if (audioOnly) "MP3" else "Video", selector, audioOnly)
+            val totalBytes = inputData.getLong(KEY_TOTAL_BYTES, -1L)
             val request = YtDlnisEngine.buildRequest(url, choice, outputDirectory.absolutePath)
             var lastPercent = -1
             val response = runInterruptible(Dispatchers.IO) {
@@ -89,7 +103,7 @@ class YtDlnisDownloadWorker(context: Context, params: WorkerParameters) : Corout
                         val converting = detail.contains("merg", true) || detail.contains("ffmpeg", true) ||
                             detail.contains("post-process", true) || detail.contains("convert", true)
                         val stage = if (converting) "Dönüştürülüyor" else "İndiriliyor"
-                        notificationManager.notify(notificationId, buildNotification("$detail · ETA ${eta}s", percent, true))
+                        notificationManager.notify(notificationId, buildNotification("$detail · ETA ${eta}s", percent, true, platform))
                         setProgressAsync(workDataOf(
                             KEY_STAGE to stage,
                             KEY_DETAIL to detail,
@@ -99,6 +113,7 @@ class YtDlnisDownloadWorker(context: Context, params: WorkerParameters) : Corout
                         ))
                         DiagnosticsLog.add(applicationContext, "YTDLNIS_PROGRESS",
                             "workId=$id; progress=$percent; etaSeconds=$eta; line=${detail}")
+                        persistProgress(percent, totalBytes)
                     }
                 }
             }
@@ -122,6 +137,7 @@ class YtDlnisDownloadWorker(context: Context, params: WorkerParameters) : Corout
             ))
             val publishedUri = withContext(Dispatchers.IO) { publishToDownloads(outputFile) }
             outputDirectory.deleteRecursively()
+            completeInRoom(publishedUri, fileSize)
             setProgress(workDataOf(
                 KEY_STAGE to "Tamamlandı",
                 KEY_DETAIL to "Dosya İndirilenler/InstaViewer klasörüne kaydedildi.",
@@ -129,12 +145,13 @@ class YtDlnisDownloadWorker(context: Context, params: WorkerParameters) : Corout
                 KEY_CHOICE_LABEL to choiceLabel
             ))
 
-            notificationManager.notify(notificationId, buildNotification("İndirme tamamlandı · İndirilenler/InstaViewer", 100, false))
+            notificationManager.notify(notificationId, buildNotification("İndirme tamamlandı · İndirilenler/InstaViewer", 100, false, platform))
             DiagnosticsLog.add(applicationContext, "YTDLNIS_COMPLETED",
                 "workId=$id; exit=${response.exitCode}; outputFound=true; uri=$publishedUri; bytes=$fileSize; title=${title.take(120)}; elapsedMs=${response.elapsedTime}")
             Result.success()
         } catch (e: CancellationException) {
             DiagnosticsLog.add(applicationContext, "YTDLNIS_CANCELLED", "workId=$id; url=${DiagnosticsLog.safeUrl(url)}")
+            markCancelledInRoom()
             Result.failure()
         } catch (e: ForegroundServiceStartNotAllowedException) {
             // A worker resumed after the app was backgrounded can no longer promote
@@ -152,8 +169,106 @@ class YtDlnisDownloadWorker(context: Context, params: WorkerParameters) : Corout
             Result.retry()
         } catch (e: Exception) {
             val reason = "${e.javaClass.simpleName}: ${e.message ?: "bilinmeyen hata"}".take(700)
-            DiagnosticsLog.add(applicationContext, "YTDLNIS_ERROR", "workId=$id; $reason", e)
-            Result.failure(workDataOf(KEY_ERROR to reason))
+            val category = DownloadErrors.classify(reason)
+            DiagnosticsLog.add(applicationContext, "YTDLNIS_ERROR",
+                "workId=$id; errorCode=${category.code}; retryable=${category.retryable}; $reason", e)
+            markFailedInRoom()
+            Result.failure(workDataOf(
+                KEY_ERROR to reason,
+                KEY_ERROR_CODE to category.code,
+                KEY_ERROR_MESSAGE to category.userMessage
+            ))
+        }
+    }
+
+    /**
+     * Writes the download into the Room queue. A database problem must never
+     * break an otherwise working download, so every Room access is isolated.
+     */
+    private suspend fun registerInRoom(platform: String, title: String, url: String) {
+        try {
+            val dao = DatabaseProvider.getDatabase(applicationContext).downloadDao()
+            val existing = dao.findDownloadingByUrl(url)
+            dbRowId = existing?.id ?: dao.insert(
+                DownloadItem(
+                    url = url,
+                    fileName = "yt-dlp-$id",
+                    platform = platformDisplayName(platform).ifBlank { "YouTube" },
+                    title = title,
+                    status = "downloading"
+                )
+            )
+            DiagnosticsLog.add(applicationContext, "DOWNLOAD_QUEUE_REGISTERED",
+                "workId=$id; rowId=$dbRowId; platform=${platformDisplayName(platform)}")
+        } catch (error: Exception) {
+            DiagnosticsLog.add(applicationContext, "DOWNLOAD_DB_ERROR",
+                "register; workId=$id; ${error.javaClass.simpleName}: ${error.message}", error)
+        }
+    }
+
+    private fun persistProgress(percent: Int, totalBytes: Long) {
+        val rowId = dbRowId
+        if (rowId <= 0L) return
+        val downloaded = if (totalBytes > 0) totalBytes * percent.coerceIn(0, 100) / 100L else 0L
+        dbScope.launch {
+            try {
+                DatabaseProvider.getDatabase(applicationContext).downloadDao()
+                    .updateProgress(rowId, percent, downloaded, 0L, "downloading")
+            } catch (error: Exception) {
+                DiagnosticsLog.add(applicationContext, "DOWNLOAD_DB_ERROR",
+                    "progress; rowId=$rowId; ${error.javaClass.simpleName}: ${error.message}", error)
+            }
+        }
+    }
+
+    private suspend fun completeInRoom(publishedUri: Uri, fileSize: Long) {
+        val rowId = dbRowId
+        if (rowId <= 0L) return
+        try {
+            val database = DatabaseProvider.getDatabase(applicationContext)
+            database.downloadDao().markCompleted(rowId, publishedUri.toString(), null, fileSize)
+            database.downloadHistoryDao().insert(
+                DownloadHistoryItem(
+                    url = inputData.getString(KEY_URL).orEmpty(),
+                    fileName = inputData.getString(KEY_TITLE).orEmpty().ifBlank { "InstaViewer indirmesi" },
+                    filePath = publishedUri.toString(),
+                    platform = platformDisplayName(inputData.getString(KEY_PLATFORM).orEmpty()),
+                    title = inputData.getString(KEY_TITLE).orEmpty(),
+                    durationSeconds = 0L,
+                    fileSize = fileSize,
+                    sha256Hash = null
+                )
+            )
+            DiagnosticsLog.add(applicationContext, "DOWNLOAD_HISTORY_SAVED", "rowId=$rowId; bytes=$fileSize")
+        } catch (error: Exception) {
+            DiagnosticsLog.add(applicationContext, "DOWNLOAD_DB_ERROR",
+                "complete; rowId=$rowId; ${error.javaClass.simpleName}: ${error.message}", error)
+        }
+    }
+
+    private fun markFailedInRoom() {
+        val rowId = dbRowId
+        if (rowId <= 0L) return
+        dbScope.launch {
+            try {
+                DatabaseProvider.getDatabase(applicationContext).downloadDao().markFailed(rowId)
+            } catch (error: Exception) {
+                DiagnosticsLog.add(applicationContext, "DOWNLOAD_DB_ERROR",
+                    "failed; rowId=$rowId; ${error.javaClass.simpleName}: ${error.message}", error)
+            }
+        }
+    }
+
+    private fun markCancelledInRoom() {
+        val rowId = dbRowId
+        if (rowId <= 0L) return
+        dbScope.launch {
+            try {
+                DatabaseProvider.getDatabase(applicationContext).downloadDao().markCancelled(rowId)
+            } catch (error: Exception) {
+                DiagnosticsLog.add(applicationContext, "DOWNLOAD_DB_ERROR",
+                    "cancelled; rowId=$rowId; ${error.javaClass.simpleName}: ${error.message}", error)
+            }
         }
     }
 
@@ -225,18 +340,22 @@ class YtDlnisDownloadWorker(context: Context, params: WorkerParameters) : Corout
         else -> "application/octet-stream"
     }
 
-    private fun createNotificationChannel() {
+    private fun createNotificationChannel(platform: String) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val name = when {
+                platform.equals("X_TWITTER", ignoreCase = true) -> "X indirmeleri"
+                else -> "YouTube indirmeleri"
+            }
             notificationManager.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "YouTube indirmeleri", NotificationManager.IMPORTANCE_LOW)
+                NotificationChannel(CHANNEL_ID, name, NotificationManager.IMPORTANCE_LOW)
             )
         }
     }
 
-    private fun buildNotification(text: String, progress: Int, ongoing: Boolean): Notification {
+    private fun buildNotification(text: String, progress: Int, ongoing: Boolean, platform: String): Notification {
         val builder = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
             .setSmallIcon(if (ongoing) android.R.drawable.stat_sys_download else android.R.drawable.stat_sys_download_done)
-            .setContentTitle("InstaViewer · YouTube")
+            .setContentTitle("InstaViewer · ${platformDisplayName(platform)}")
             .setContentText(text)
             .setOnlyAlertOnce(true)
             .setOngoing(ongoing)
@@ -252,8 +371,8 @@ class YtDlnisDownloadWorker(context: Context, params: WorkerParameters) : Corout
         return builder.build()
     }
 
-    private fun createForegroundInfo(text: String, progress: Int): ForegroundInfo {
-        val notification = buildNotification(text, progress, true)
+    private fun createForegroundInfo(platform: String, text: String, progress: Int): ForegroundInfo {
+        val notification = buildNotification(text, progress, true, platform)
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             ForegroundInfo(
                 notificationId,
@@ -263,6 +382,11 @@ class YtDlnisDownloadWorker(context: Context, params: WorkerParameters) : Corout
         } else {
             ForegroundInfo(notificationId, notification)
         }
+    }
+
+    private fun platformDisplayName(platform: String): String = when {
+        platform.equals("X_TWITTER", ignoreCase = true) -> "X"
+        else -> "YouTube"
     }
 
     companion object {
@@ -277,5 +401,9 @@ class YtDlnisDownloadWorker(context: Context, params: WorkerParameters) : Corout
         const val KEY_PROGRESS = "ytdlnis_progress"
         const val KEY_ETA_SECONDS = "ytdlnis_eta_seconds"
         const val KEY_ERROR = "ytdlnis_error"
+        const val KEY_PLATFORM = "ytdlnis_platform"
+        const val KEY_TOTAL_BYTES = "ytdlnis_total_bytes"
+        const val KEY_ERROR_CODE = "ytdlnis_error_code"
+        const val KEY_ERROR_MESSAGE = "ytdlnis_error_message"
     }
 }

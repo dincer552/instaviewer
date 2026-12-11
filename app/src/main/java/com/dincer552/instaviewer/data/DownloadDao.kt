@@ -46,4 +46,10 @@ interface DownloadDao {
 
     @Query("SELECT * FROM downloads WHERE id = :id")
     suspend fun getById(id: Long): DownloadItem?
+
+    @Query("SELECT * FROM downloads WHERE url = :url AND status = 'downloading' LIMIT 1")
+    suspend fun findDownloadingByUrl(url: String): DownloadItem?
+
+    @Query("SELECT COUNT(*) FROM downloads WHERE url = :url AND (status = 'pending' OR status = 'downloading')")
+    suspend fun countActiveByUrl(url: String): Int
 }
