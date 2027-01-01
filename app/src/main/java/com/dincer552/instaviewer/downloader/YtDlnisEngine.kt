@@ -145,21 +145,6 @@ object YtDlnisEngine {
                 sizeIsEstimate = option.sizeIsEstimate,
                 details = option.details
             )
-        }.ifEmpty {
-            // Defensive fallback: keep the legacy height-only list when the
-            // normalized parse yields nothing (e.g. unexpected extractor data).
-            val heights = info.formats.orEmpty()
-                .filter { it.height > 0 && !it.vcodec.equals("none", ignoreCase = true) }
-                .map { it.height }
-                .distinct()
-                .sortedDescending()
-                .take(8)
-            val fallback = mutableListOf(Choice("En iyi kalite", "bestvideo+bestaudio/best"))
-            heights.forEach { height ->
-                fallback.add(Choice("$height p", "bestvideo[height<=$height]+bestaudio/best[height<=$height]/best[height<=$height]/best"))
-            }
-            fallback.add(Choice("Sadece ses · MP3", "bestaudio/best", audioOnly = true))
-            fallback
         }
 
         VideoOptions(
