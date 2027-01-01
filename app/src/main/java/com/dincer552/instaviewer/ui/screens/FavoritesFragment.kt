@@ -15,6 +15,7 @@ import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.fragment.app.Fragment
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.navigation.fragment.findNavController
 import com.dincer552.instaviewer.R
@@ -44,24 +45,24 @@ class FavoritesFragment : Fragment() {
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(16.dp(), 12.dp(), 16.dp(), 12.dp())
-            setBackgroundColor(Color.rgb(16, 17, 22))
+            setBackgroundColor(ContextCompat.getColor(context, R.color.colorBackground))
         }
         root.addView(TextView(context).apply {
             text = "Favoriler"
             textSize = 22f
-            setTypeface(typeface, Typeface.BOLD)
-            setTextColor(Color.WHITE)
+            setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD), Typeface.BOLD)
+            setTextColor(ContextCompat.getColor(context, R.color.textPrimary))
         })
         val sortRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(10.dp(), 4.dp(), 8.dp(), 4.dp())
-            background = rounded(Color.rgb(32, 35, 42))
+            background = rounded(ContextCompat.getColor(context, R.color.amoledPanel))
         }
         sortRow.addView(TextView(context).apply {
             text = "Sırala:"
             textSize = 12f
-            setTextColor(Color.LTGRAY)
+            setTextColor(ContextCompat.getColor(context, R.color.textSecondary))
         })
         sortSpinner = Spinner(context).also { spinner ->
             spinner.adapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item,
@@ -84,7 +85,9 @@ class FavoritesFragment : Fragment() {
             text = "Henüz favori yok. Medya ekranındaki ♡ butonuna dokunarak içerik ekleyebilirsin."
             textSize = 13f
             gravity = Gravity.CENTER
-            setTextColor(Color.LTGRAY)
+            setTextColor(ContextCompat.getColor(context, R.color.textSecondary))
+            setCompoundDrawablesWithIntrinsicBounds(null, ContextCompat.getDrawable(context, R.drawable.iv_empty_favorites), null, null)
+            compoundDrawablePadding = 12.dp()
             setPadding(16.dp(), 48.dp(), 16.dp(), 48.dp())
         }
         content.addView(empty)
@@ -127,14 +130,14 @@ class FavoritesFragment : Fragment() {
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(14.dp(), 12.dp(), 14.dp(), 10.dp())
-            background = rounded(Color.rgb(32, 35, 42), Color.rgb(54, 58, 68))
+            background = rounded(ContextCompat.getColor(context, R.color.amoledPanel), ContextCompat.getColor(context, R.color.divider))
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 10.dp() }
         }
         card.addView(TextView(context).apply {
             text = item.title?.takeIf { it.isNotBlank() } ?: item.url
             textSize = 14f
             setTypeface(typeface, Typeface.BOLD)
-            setTextColor(Color.WHITE)
+            setTextColor(ContextCompat.getColor(context, R.color.textPrimary))
             maxLines = 2
         })
         val date = runCatching { SimpleDateFormat("dd.MM.yyyy HH:mm", Locale("tr", "TR")).format(Date(item.timestamp)) }.getOrDefault("Tarih yok")
@@ -142,7 +145,7 @@ class FavoritesFragment : Fragment() {
         card.addView(TextView(context).apply {
             text = "${item.platform}  ·  $date  ·  $size" + (item.author?.takeIf { it.isNotBlank() }?.let { "  ·  $it" } ?: "")
             textSize = 11f
-            setTextColor(Color.LTGRAY)
+            setTextColor(ContextCompat.getColor(context, R.color.textSecondary))
             setPadding(0, 7.dp(), 0, 4.dp())
             maxLines = 2
         })
@@ -157,7 +160,7 @@ class FavoritesFragment : Fragment() {
                 Toast.makeText(context, "Bağlantı açılamadı.", Toast.LENGTH_SHORT).show()
             }
         })
-        actions.addView(action("Favoriden çıkar", Color.rgb(255, 130, 130)) {
+        actions.addView(action("Favoriden çıkar", ContextCompat.getColor(context, R.color.colorError)) {
             DiagnosticsLog.add(context, "FAVORITE_REMOVE_REQUEST", "id=${item.id}; platform=${item.platform}")
             viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
                 runCatching { DatabaseProvider.getDatabase(context).mediaContentDao().setFavorite(item.id, false) }
@@ -169,7 +172,7 @@ class FavoritesFragment : Fragment() {
         return card
     }
 
-    private fun action(label: String, color: Int = Color.rgb(130, 190, 255), click: () -> Unit) =
+    private fun action(label: String, color: Int = ContextCompat.getColor(requireContext(), R.color.colorSecondary), click: () -> Unit) =
         TextView(requireContext()).apply {
             text = label
             textSize = 11f

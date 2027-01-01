@@ -7,6 +7,19 @@
     android:padding="16dp"
     android:background="@color/colorBackground">
 
+    <ImageView
+        android:id="@+id/home_hero_art"
+        android:layout_width="0dp"
+        android:layout_height="184dp"
+        android:alpha="0.34"
+        android:contentDescription="@null"
+        android:importantForAccessibility="no"
+        android:scaleType="centerCrop"
+        android:src="@drawable/iv_hero_banner"
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent" />
+
     <com.google.android.material.textfield.TextInputLayout
         android:id="@+id/link_input_layout"
         android:layout_width="0dp"
@@ -25,7 +38,8 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:inputType="textUri"
-            android:singleLine="true" />
+            android:singleLine="true"
+            android:fontFamily="sans-serif" />
     </com.google.android.material.textfield.TextInputLayout>
 
     <LinearLayout
@@ -127,6 +141,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="Video Başlığı"
+                    android:fontFamily="sans-serif-medium"
                     android:textSize="14sp"
                     android:textStyle="bold"
                     android:textColor="@color/textPrimary"

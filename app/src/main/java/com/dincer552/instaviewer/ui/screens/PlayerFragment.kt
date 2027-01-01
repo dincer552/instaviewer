@@ -239,7 +239,7 @@ class PlayerFragment : Fragment() {
     private fun updateFavoriteButton() {
         favoriteButton?.text = if (isFavorite) "♥" else "♡"
         favoriteButton?.contentDescription = if (isFavorite) "Favorilerden çıkar" else "Favorilere ekle"
-        favoriteButton?.setTextColor(if (isFavorite) 0xFFFF5B75.toInt() else android.graphics.Color.WHITE)
+        favoriteButton?.setTextColor(if (isFavorite) androidx.core.content.ContextCompat.getColor(requireContext(), R.color.colorError) else androidx.core.content.ContextCompat.getColor(requireContext(), R.color.textPrimary))
     }
 
     private fun startDirectMedia(url: String) {
@@ -454,7 +454,7 @@ class PlayerFragment : Fragment() {
         val autoPlay = preferences.getBoolean("auto_play", true)
         val youtubeView = YouTubePlayerView(requireContext()).apply {
             id = View.generateViewId()
-            setBackgroundColor(android.graphics.Color.BLACK)
+            setBackgroundColor(Color.BLACK)
             enableAutomaticInitialization = false
         }
         youtubePlayerView = youtubeView
@@ -626,7 +626,7 @@ class PlayerFragment : Fragment() {
             old.destroy()
         }
         val web = WebView(requireContext()).apply {
-            setBackgroundColor(android.graphics.Color.BLACK)
+            setBackgroundColor(Color.BLACK)
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.loadsImagesAutomatically = true
@@ -820,7 +820,7 @@ class PlayerFragment : Fragment() {
             container.addView(TextView(requireContext()).apply {
                 text = "Bu bağlantı için bu türde seçenek bulunamadı."
                 textSize = 11f
-                setTextColor(Color.LTGRAY)
+                setTextColor(androidx.core.content.ContextCompat.getColor(requireContext(), R.color.textSecondary))
                 setPadding(10.dp, 12.dp, 10.dp, 12.dp)
             })
             return
@@ -831,8 +831,8 @@ class PlayerFragment : Fragment() {
                 gravity = android.view.Gravity.CENTER_VERTICAL
                 setPadding(10.dp, 7.dp, 8.dp, 7.dp)
                 background = GradientDrawable().apply {
-                    setColor(Color.rgb(19, 29, 43))
-                    setStroke(1.dp, Color.rgb(39, 57, 77))
+                    setColor(androidx.core.content.ContextCompat.getColor(requireContext(), R.color.amoledPanel))
+                    setStroke(1.dp, androidx.core.content.ContextCompat.getColor(requireContext(), R.color.divider))
                     cornerRadius = 13.dp.toFloat()
                 }
                 layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 6.dp }
@@ -845,7 +845,7 @@ class PlayerFragment : Fragment() {
                 text = choice.label
                 textSize = 14f
                 setTypeface(typeface, android.graphics.Typeface.BOLD)
-                setTextColor(Color.WHITE)
+                setTextColor(androidx.core.content.ContextCompat.getColor(requireContext(), R.color.textPrimary))
             })
             labels.addView(TextView(requireContext()).apply {
                 text = buildString {
@@ -854,7 +854,7 @@ class PlayerFragment : Fragment() {
                     append(" · ").append(choiceSizeText(choice))
                 }
                 textSize = 10f
-                setTextColor(Color.rgb(177, 190, 207))
+                setTextColor(androidx.core.content.ContextCompat.getColor(requireContext(), R.color.textSecondary))
                 setPadding(0, 2.dp, 0, 0)
             })
             row.addView(labels, LinearLayout.LayoutParams(0, -2, 1f))
@@ -872,18 +872,18 @@ class PlayerFragment : Fragment() {
 
     private fun styleFormatTab(button: Button?, selected: Boolean) {
         button ?: return
-        button.setTextColor(if (selected) Color.BLACK else Color.rgb(211, 221, 234))
+        button.setTextColor(if (selected) androidx.core.content.ContextCompat.getColor(requireContext(), R.color.textInverse) else androidx.core.content.ContextCompat.getColor(requireContext(), R.color.textPrimary))
         button.background = GradientDrawable().apply {
-            setColor(if (selected) Color.rgb(18, 207, 232) else Color.rgb(20, 30, 45))
+            setColor(if (selected) androidx.core.content.ContextCompat.getColor(requireContext(), R.color.colorSecondary) else androidx.core.content.ContextCompat.getColor(requireContext(), R.color.amoledPanel))
             cornerRadius = 20.dp.toFloat()
         }
     }
 
     private fun renderStatus(title: String, detail: String, progress: Int? = null, isError: Boolean = false) {
         statusText?.text = title
-        statusText?.setTextColor(if (isError) Color.rgb(255, 111, 111) else Color.WHITE)
+        statusText?.setTextColor(if (isError) androidx.core.content.ContextCompat.getColor(requireContext(), R.color.colorError) else androidx.core.content.ContextCompat.getColor(requireContext(), R.color.textPrimary))
         statusDetailText?.text = detail.take(260)
-        statusDetailText?.setTextColor(if (isError) Color.rgb(255, 170, 170) else Color.rgb(185, 199, 216))
+        statusDetailText?.setTextColor(if (isError) androidx.core.content.ContextCompat.getColor(requireContext(), R.color.colorError) else androidx.core.content.ContextCompat.getColor(requireContext(), R.color.textSecondary))
         statusProgress?.apply {
             if (progress == null) visibility = View.GONE
             else { visibility = View.VISIBLE; this.progress = progress.coerceIn(0, 100) }

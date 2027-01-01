@@ -311,12 +311,12 @@ class DownloadsFragment : Fragment() {
         return card
     }
 
-    private fun actionText(label: String, enabled: Boolean, color: Int = Color.rgb(34, 211, 238), onClick: () -> Unit): TextView {
+    private fun actionText(label: String, enabled: Boolean, color: Int = ContextCompat.getColor(requireContext(), R.color.colorSecondary), onClick: () -> Unit): TextView {
         return TextView(requireContext()).apply {
             text = label
             textSize = 12f
             setTypeface(typeface, Typeface.BOLD)
-            setTextColor(if (enabled) color else Color.DKGRAY)
+            setTextColor(if (enabled) color else ContextCompat.getColor(requireContext(), R.color.textHint))
             setPadding(9.dp(), 8.dp(), 7.dp(), 8.dp())
             isClickable = enabled
             isFocusable = enabled
@@ -334,11 +334,11 @@ class DownloadsFragment : Fragment() {
     }
 
     private fun statusColor(status: Int): Int = when (status) {
-        DownloadManager.STATUS_SUCCESSFUL -> Color.rgb(105, 210, 145)
-        DownloadManager.STATUS_RUNNING -> Color.rgb(105, 180, 255)
-        DownloadManager.STATUS_PENDING -> Color.rgb(245, 195, 90)
-        DownloadManager.STATUS_PAUSED -> Color.rgb(245, 175, 85)
-        DownloadManager.STATUS_FAILED -> Color.rgb(255, 125, 125)
+        DownloadManager.STATUS_SUCCESSFUL -> ContextCompat.getColor(requireContext(), R.color.colorSuccess)
+        DownloadManager.STATUS_RUNNING -> ContextCompat.getColor(requireContext(), R.color.colorInfo)
+        DownloadManager.STATUS_PENDING -> ContextCompat.getColor(requireContext(), R.color.colorWarning)
+        DownloadManager.STATUS_PAUSED -> ContextCompat.getColor(requireContext(), R.color.colorWarning)
+        DownloadManager.STATUS_FAILED -> ContextCompat.getColor(requireContext(), R.color.colorError)
         else -> ContextCompat.getColor(requireContext(), R.color.textSecondary)
     }
 

@@ -15,6 +15,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.fragment.app.Fragment
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.navigation.fragment.findNavController
 import com.dincer552.instaviewer.R
@@ -43,7 +44,7 @@ class MediaFragment : Fragment() {
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(14.dp(), 12.dp(), 14.dp(), 10.dp())
-            setBackgroundColor(Color.rgb(16, 17, 22))
+            setBackgroundColor(ContextCompat.getColor(context, R.color.colorBackground))
         }
         val header = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -53,12 +54,12 @@ class MediaFragment : Fragment() {
         heading.addView(TextView(context).apply {
             text = "Medya geçmişi"
             textSize = 19f
-            setTypeface(typeface, Typeface.BOLD)
-            setTextColor(Color.WHITE)
+            setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD), Typeface.BOLD)
+            setTextColor(ContextCompat.getColor(context, R.color.textPrimary))
         })
         count = TextView(context).apply {
             textSize = 10f
-            setTextColor(Color.LTGRAY)
+            setTextColor(ContextCompat.getColor(context, R.color.textSecondary))
             text = "Açtığın bağlantılar burada tutulur."
         }
         heading.addView(count)
@@ -76,7 +77,9 @@ class MediaFragment : Fragment() {
             text = "Henüz açılmış bağlantı yok. Ana sayfadan bir YouTube Shorts veya başka medya bağlantısı açtığında burada görünecek."
             textSize = 12f
             gravity = Gravity.CENTER
-            setTextColor(Color.LTGRAY)
+            setTextColor(ContextCompat.getColor(context, R.color.textSecondary))
+            setCompoundDrawablesWithIntrinsicBounds(null, ContextCompat.getDrawable(context, R.drawable.iv_empty_media), null, null)
+            compoundDrawablePadding = 12.dp()
             setPadding(20.dp(), 48.dp(), 20.dp(), 48.dp())
         }
         body.addView(empty)
@@ -113,7 +116,8 @@ class MediaFragment : Fragment() {
             orientation = LinearLayout.VERTICAL
             setPadding(12.dp(), 10.dp(), 12.dp(), 9.dp())
             background = GradientDrawable().apply {
-                setColor(Color.rgb(32, 35, 42))
+                setColor(ContextCompat.getColor(context, R.color.amoledPanel))
+            setStroke(1.dp(), ContextCompat.getColor(context, R.color.divider))
                 cornerRadius = 12.dp().toFloat()
             }
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 8.dp() }
@@ -122,13 +126,13 @@ class MediaFragment : Fragment() {
             text = item.title ?: "${item.platform} bağlantısı"
             textSize = 13f
             setTypeface(typeface, Typeface.BOLD)
-            setTextColor(Color.WHITE)
+            setTextColor(ContextCompat.getColor(context, R.color.textPrimary))
             maxLines = 1
         })
         card.addView(TextView(context).apply {
             text = item.url
             textSize = 10f
-            setTextColor(Color.LTGRAY)
+            setTextColor(ContextCompat.getColor(context, R.color.textSecondary))
             maxLines = 2
             setPadding(0, 3.dp(), 0, 2.dp())
         })
@@ -136,7 +140,7 @@ class MediaFragment : Fragment() {
         card.addView(TextView(context).apply {
             text = "${item.platform}  ·  $date" + if (item.isFavorite) "  ·  ♥ Favori" else ""
             textSize = 10f
-            setTextColor(Color.rgb(165, 175, 190))
+            setTextColor(ContextCompat.getColor(context, R.color.textSecondary))
         })
         val actions = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL

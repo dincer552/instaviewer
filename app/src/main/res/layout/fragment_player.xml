@@ -51,7 +51,7 @@
             android:padding="2dp"
             android:textSize="14sp"
             android:textStyle="bold"
-            android:textColor="@android:color/white"
+            android:textColor="@color/textPrimary"
             android:maxLines="3"
             android:ellipsize="end"
             android:visibility="gone" />
@@ -65,7 +65,7 @@
             android:layout_marginTop="12dp"
             android:orientation="vertical"
             android:padding="12dp"
-            android:background="#101D2A"
+            android:background="@color/amoledPanel"
             android:visibility="visible">
 
             <TextView
@@ -86,7 +86,7 @@
                 android:layout_marginTop="3dp"
                 android:text="Bağlantı ve medya bilgileri kontrol ediliyor…"
                 android:textSize="11sp"
-                android:textColor="#B9C7D8"
+                android:textColor="@color/textSecondary"
                 android:maxLines="2"
                 android:ellipsize="end" />
 
@@ -96,8 +96,8 @@
                 android:layout_width="match_parent"
                 android:layout_height="5dp"
                 android:layout_marginTop="9dp"
-                android:progressTint="#12CFE8"
-                android:progressBackgroundTint="#294553"
+                android:progressTint="@color/colorSecondary"
+                android:progressBackgroundTint="@color/progressInactive"
                 android:max="100"
                 android:visibility="gone" />
         </LinearLayout>
@@ -122,7 +122,7 @@
             android:layout_marginTop="12dp"
             android:orientation="vertical"
             android:padding="9dp"
-            android:background="#0D1623"
+            android:background="@color/colorSurface"
             android:visibility="gone">
 
             <LinearLayout

@@ -220,7 +220,7 @@ class HomeFragment : Fragment() {
                 text = quality.label
                 textSize = 15f
                 setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
-                setTextColor(android.graphics.Color.WHITE)
+                setTextColor(androidx.core.content.ContextCompat.getColor(requireContext(), R.color.textPrimary))
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             })
 
@@ -235,7 +235,7 @@ class HomeFragment : Fragment() {
             optionView.addView(TextView(context).apply {
                 text = infoText
                 textSize = 12f
-                setTextColor(android.graphics.Color.LTGRAY)
+                setTextColor(androidx.core.content.ContextCompat.getColor(requireContext(), R.color.textSecondary))
             })
 
             qualityContainer?.addView(optionView)
@@ -451,7 +451,7 @@ class HomeFragment : Fragment() {
 
     private fun renderXStatus(title: String, detail: String, progress: Int? = null, isError: Boolean = false) {
         statusText?.text = title
-        statusText?.setTextColor(if (isError) android.graphics.Color.rgb(255, 111, 111) else android.graphics.Color.WHITE)
+        statusText?.setTextColor(if (isError) androidx.core.content.ContextCompat.getColor(requireContext(), R.color.colorError) else androidx.core.content.ContextCompat.getColor(requireContext(), R.color.textPrimary))
         statusText?.visibility = View.VISIBLE
         // Use the two-line status panel (status_text + detail shown in status_text area via detail)
         // We only have one TextView for status in home layout; keep title prominent.

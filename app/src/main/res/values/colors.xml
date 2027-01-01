@@ -1,42 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- InstaViewer neon palette: deep midnight surfaces, violet primary, cyan accent. -->
-    <color name="colorPrimary">#A855F7</color>
-    <color name="colorPrimaryDark">#7E22CE</color>
-    <color name="colorOnPrimary">#FFFFFF</color>
-    <color name="colorSecondary">#22D3EE</color>
-    <color name="colorSecondaryContainer">#123744</color>
-    <color name="colorOnSecondary">#05232B</color>
-    <color name="colorSurface">#090B16</color>
-    <color name="colorSurfaceVariant">#171C2D</color>
-    <color name="cardBackground">#11172A</color>
-    <color name="colorOnSurface">#F1F3FF</color>
-    <color name="colorOnSurfaceVariant">#A3AEC8</color>
-    <color name="colorBackground">#080A13</color>
-    <color name="colorError">#FF647C</color>
-    <color name="colorErrorContainer">#451A2A</color>
-
-    <color name="amoledBlack">#060711</color>
-    <color name="launcherBackground">#241044</color>
-    <color name="amoledDarkest">#070812</color>
-    <color name="amoledDarker">#0D1020</color>
-    <color name="amoledDark">#14182A</color>
-    <color name="amoledDarkMuted">#1B2035</color>
-    <color name="amoledPanel">#11172A</color>
-    <color name="amoledInputBg">#171E33</color>
-    <color name="amoledChipBg">#1B2A40</color>
-
-    <color name="textPrimary">#F1F3FF</color>
-    <color name="textSecondary">#A3AEC8</color>
-    <color name="textHint">#7F8BA8</color>
-    <color name="textCaption">#73809F</color>
-    <color name="textInverse">#080A13</color>
-
-    <color name="progressActive">#22D3EE</color>
-    <color name="progressInactive">#29324A</color>
-
-    <color name="divider">#29324A</color>
-
-    <color name="bottom_nav_item_color">#8793B1</color>
-    <color name="bottom_nav_selected_color">#22D3EE</color>
+ <color name="colorPrimary">#7E22CE</color><color name="colorPrimaryDark">#5B21B6</color><color name="colorOnPrimary">#FFFFFF</color>
+ <color name="colorSecondary">#0891B2</color><color name="colorSecondaryContainer">#CFFAFE</color><color name="colorOnSecondary">#FFFFFF</color>
+ <color name="colorSurface">#FFFFFF</color><color name="colorSurfaceVariant">#EDF1FA</color><color name="cardBackground">#FFFFFF</color>
+ <color name="colorOnSurface">#0F172A</color><color name="colorOnSurfaceVariant">#4B5B78</color><color name="colorBackground">#F4F6FC</color>
+ <color name="colorError">#DC2626</color><color name="colorErrorContainer">#FEE2E2</color><color name="colorSuccess">#059669</color><color name="colorInfo">#2563EB</color><color name="colorWarning">#D97706</color>
+ <color name="violet_primary">#7E22CE</color><color name="violet_primary_dark">#5B21B6</color><color name="violet_container">#F3E8FF</color><color name="violet_on_container">#4C1D95</color>
+ <color name="cyan_secondary">#0891B2</color><color name="cyan_secondary_dark">#0E7490</color><color name="cyan_container">#CFFAFE</color><color name="cyan_on_container">#155E75</color>
+ <color name="rose_tertiary">#DB2777</color><color name="rose_tertiary_dark">#BE185D</color><color name="rose_container">#FCE7F3</color><color name="rose_on_container">#831843</color>
+ <color name="text_primary_dark">#0F172A</color><color name="text_secondary_dark">#4B5B78</color><color name="error_coral">#DC2626</color><color name="error_container_dark">#FEE2E2</color><color name="success_emerald">#059669</color><color name="success_container_dark">#D1FAE5</color><color name="warning_amber">#D97706</color><color name="warning_container_dark">#FEF3C7</color>
+ <color name="brand_instagram">#E1306C</color><color name="brand_youtube">#FF2B4E</color><color name="brand_x">#64748B</color><color name="brand_tiktok">#0F766E</color><color name="brand_reddit">#EA580C</color><color name="brand_facebook">#2563EB</color><color name="brand_threads">#334155</color><color name="brand_vimeo">#0284C7</color><color name="brand_dailymotion">#0284C7</color><color name="brand_twitch">#7C3AED</color><color name="brand_pinterest">#DC2626</color><color name="brand_bluesky">#0085FF</color><color name="brand_direct">#0891B2</color>
+ <color name="amoledBlack">#FFFFFF</color><color name="launcherBackground">#070910</color><color name="amoledDarkest">#F4F6FC</color><color name="amoledDarker">#F8F9FD</color><color name="amoledDark">#EDF1FA</color><color name="amoledDarkMuted">#E2E8F5</color><color name="amoledPanel">#FFFFFF</color><color name="amoledInputBg">#F8F9FD</color><color name="amoledChipBg">#CFFAFE</color>
+ <color name="textPrimary">#0F172A</color><color name="textSecondary">#4B5B78</color><color name="textHint">#64748B</color><color name="textCaption">#64748B</color><color name="textInverse">#FFFFFF</color>
+ <color name="progressActive">#0891B2</color><color name="progressInactive">#D5DCEB</color><color name="divider">#D5DCEB</color><color name="bottom_nav_item_color">#64748B</color><color name="bottom_nav_selected_color">#0891B2</color>
 </resources>
