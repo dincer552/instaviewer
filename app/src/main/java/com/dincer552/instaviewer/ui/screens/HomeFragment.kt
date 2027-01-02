@@ -44,6 +44,8 @@ class HomeFragment : Fragment() {
     private var pasteButton: Button? = null
     private var downloadButton: Button? = null
     private var statusText: TextView? = null
+    private var statusDetailText: TextView? = null
+    private var xDownloadProgress: ProgressBar? = null
     private var previewContainer: CardView? = null
     private var thumbnailView: ImageView? = null
     private var titleText: TextView? = null
@@ -67,6 +69,8 @@ class HomeFragment : Fragment() {
         pasteButton = view.findViewById(R.id.paste_button)
         downloadButton = view.findViewById(R.id.download_button)
         statusText = view.findViewById(R.id.status_text)
+        statusDetailText = view.findViewById(R.id.status_detail_text)
+        xDownloadProgress = view.findViewById(R.id.x_download_progress)
         previewContainer = view.findViewById(R.id.preview_container)
         thumbnailView = view.findViewById(R.id.thumbnail_image)
         titleText = view.findViewById(R.id.title_text)
@@ -107,6 +111,8 @@ class HomeFragment : Fragment() {
         }
 
         DiagnosticsLog.logPlatformDetected(requireContext(), url, LinkValidator.detectPlatform(url))
+        statusDetailText?.visibility = View.GONE
+        xDownloadProgress?.visibility = View.GONE
         showProgress(true)
         hidePreview()
         hideQualityOptions()
@@ -450,15 +456,22 @@ class HomeFragment : Fragment() {
     }
 
     private fun renderXStatus(title: String, detail: String, progress: Int? = null, isError: Boolean = false) {
+        val context = requireContext()
         statusText?.text = title
-        statusText?.setTextColor(if (isError) androidx.core.content.ContextCompat.getColor(requireContext(), R.color.colorError) else androidx.core.content.ContextCompat.getColor(requireContext(), R.color.textPrimary))
+        statusText?.setTextColor(
+            if (isError) androidx.core.content.ContextCompat.getColor(context, R.color.colorError)
+            else androidx.core.content.ContextCompat.getColor(context, R.color.textPrimary)
+        )
         statusText?.visibility = View.VISIBLE
-        // Use the two-line status panel (status_text + detail shown in status_text area via detail)
-        // We only have one TextView for status in home layout; keep title prominent.
-        if (progress == null) {
-            // no progress bar in home status panel; just text
+        statusDetailText?.text = detail
+        statusDetailText?.visibility = if (detail.isBlank()) View.GONE else View.VISIBLE
+        if (progress != null) {
+            xDownloadProgress?.progress = progress.coerceIn(0, 100)
+            xDownloadProgress?.visibility = View.VISIBLE
+        } else {
+            xDownloadProgress?.visibility = View.GONE
         }
-        DiagnosticsLog.add(requireContext(), "X_STATUS_UPDATE", "title=$title; detail=$detail")
+        DiagnosticsLog.add(context, "X_STATUS_UPDATE", "title=$title; detail=$detail; progress=$progress")
     }
 
     private fun pasteFromClipboard() {
@@ -505,6 +518,9 @@ class HomeFragment : Fragment() {
     private fun showStatus(message: String) {
         statusText?.text = message
         statusText?.visibility = View.VISIBLE
+        statusDetailText?.text = ""
+        statusDetailText?.visibility = View.GONE
+        xDownloadProgress?.visibility = View.GONE
     }
 
     private fun formatBytes(bytes: Long): String {
@@ -569,6 +585,8 @@ class HomeFragment : Fragment() {
         pasteButton = null
         downloadButton = null
         statusText = null
+        statusDetailText = null
+        xDownloadProgress = null
         previewContainer = null
         thumbnailView = null
         titleText = null
