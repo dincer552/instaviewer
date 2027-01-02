@@ -184,6 +184,10 @@ jobs:
           target_commitish: main
           make_latest: true
           generate_release_notes: true
+          body: |
+            Version-Code: ${{ env.APP_VERSION_CODE }}
+            Package: com.dincer552.instaviewer
+            Signed APK SHA-256: ${{ steps.verify.outputs.sha256 }}
           files: |
             app/build/outputs/apk/release/instaviewer.apk
             app/build/outputs/apk/release/instaviewer.apk.sha256
